@@ -241,6 +241,7 @@ function buildPrivateParams(method, p){
   if(method === "TradeHistory"){
     const out = {count: String(Math.max(1, Math.min(parseInt(p.count || 100, 10) || 100, 1000))), order: "DESC"};
     if(p.pair) out.pair = cleanPair(p.pair);
+    if(/^\d+$/.test(String(p.from || ""))) out.from = String(parseInt(p.from, 10));  // skip this many newest trades (paging)
     if(/^\d+$/.test(String(p.since || ""))) out.since = String(parseInt(p.since, 10));  // unix time; per YoBit docs, with "since" only the last week is returned
     return out;
   }

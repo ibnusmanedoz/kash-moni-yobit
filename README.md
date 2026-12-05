@@ -37,7 +37,7 @@ A lightweight local app for trading on your YoBit account through the API. It is
   - **Instant fill (YoBit extra):** combines the next orders into one, so you are filled at once with nothing left pending.
   - **Side panel:** markets list and market trades.
   - **Phones:** works like the exchange apps: Trade, Chart and Trades views, with the order form next to a compact book.
-- **Orders:** open orders (Cancel / Cancel all), order history and trade history (24h, 7, 30 or 90 days, or all, by pair, with buy/sell totals and average prices; the newest 1,000 trades per pair).
+- **Orders:** open orders (Cancel / Cancel all), order history and trade history (24h, 7, 30, 90 days, since 1 January, all, or your own From/To dates; by pair, with buy/sell totals and average prices).
 - **DeFi** and **Bridge:** swap in any DeFi pool, or move coins between networks (USDT ERC20 ⇄ TRC20 / BEP20, WBTC ⇄ BTC…), with an exact quote first.
 - **Wallet:** assets with ≈ $ value, deposit address with **QR code** and YoBit's **minimum deposit**, and withdrawals with **QR scanning** (withdrawals are off unless you enable them).
 - **Settings:** several API keys (switch from the 🔑 menu), domain switch (yobit.net / yovip.net).

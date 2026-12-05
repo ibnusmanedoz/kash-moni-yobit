@@ -544,6 +544,8 @@ def build_private_params(method, p, cfg):
         out = {"count": str(max(1, min(int(p.get("count") or 100), 1000))), "order": "DESC"}
         if p.get("pair"):
             out["pair"] = _pair(p["pair"])
+        if str(p.get("from") or "").isdigit():
+            out["from"] = str(int(p["from"]))  # skip this many newest trades (paging)
         if str(p.get("since") or "").isdigit():
             out["since"] = str(int(p["since"]))  # unix time; per YoBit docs, with "since" only the last week is returned
         return out
@@ -1136,6 +1138,8 @@ main{max-width:1640px}
 .otabs .cnt{color:var(--muted);font-weight:500}
 .ofil{display:flex;gap:6px;align-items:center;padding:4px 0}
 .ofil select{width:auto;padding:4px 8px;font-size:12px}
+.ofdates{display:flex;align-items:center;gap:4px}.ofdates input{width:auto;padding:3px 6px;font-size:12px;color-scheme:dark}
+@media (max-width:759px){.ofil{flex-wrap:wrap}}
 .oscroll{overflow-x:auto}
 .osum{font-size:12.5px;color:var(--muted);margin-bottom:8px}
 .osum b{font-family:var(--mono);font-weight:500;color:var(--text)}
@@ -2198,11 +2202,34 @@ OR.fetchOpen = async function(full){
 };
 OR.fetchTrades = async function(){
   // No "since" date: YoBit's docs say that with "since" only the last week is
-  // available, so ask for the newest 1,000 trades instead and filter here.
+  // available. Instead page back through the newest trades, 1,000 at a time,
+  // until we reach the oldest date any history view asks for.
+  const need = Math.min.apply(null, Object.values(OR.views).map(v=>OR.range(v).from)) || 0;
   const all = {};
-  try{ Object.assign(all, onlyIds(await priv("TradeHistory", {count:1000}))); }catch(e){}
-  for(const p of candidatePairs()){ try{ Object.assign(all, onlyIds(await priv("TradeHistory", {pair:p, count:1000}))); }catch(e){} }
-  OR.trades = all; OR.tradesAt = Date.now();
+  const pageBack = async (params)=>{
+    for(let from=0, pages=0; pages<25; pages++, from+=1000){
+      let got;
+      try{ got = onlyIds(await priv("TradeHistory", Object.assign({count:1000, from}, params))); }catch(e){ break; }
+      Object.assign(all, got);
+      const ids = Object.keys(got); if(ids.length < 1000) break;
+      const oldest = Math.min.apply(null, ids.map(id=>num(got[id].timestamp)));
+      if(need && oldest < need) break;
+    }
+  };
+  await pageBack({});
+  for(const p of candidatePairs()) await pageBack({pair:p});
+  OR.trades = all; OR.tradesAt = Date.now(); OR.tradesFrom = need;
+};
+// period filter -> {from, to} in unix seconds (0 = no limit)
+OR.range = function(v){
+  const now = Date.now()/1000;
+  if(v.period==="custom"){
+    const f = v.dfrom ? new Date(v.dfrom+"T00:00:00").getTime()/1000 : 0, t = v.dto ? new Date(v.dto+"T23:59:59").getTime()/1000 : 0;
+    return {from:f||0, to:t||0};
+  }
+  if(v.period==="ytd") return {from:new Date(new Date().getFullYear(),0,1).getTime()/1000, to:0};
+  if(v.period==="all") return {from:0, to:0};
+  return {from: now - Number(v.period||0)*86400, to:0};
 };
 OR.refresh = async function(mode){
   if(!S.status || !S.status.key_set){ OR.renderAll(); return; }
@@ -2220,13 +2247,15 @@ OR.refresh = async function(mode){
 };
 OR.mount = function(rootId, opts){
   const root = $(rootId); if(!root) return;
-  const v = OR.views[rootId] = Object.assign({tab:"open", pair:"", days:0, side:""}, OR.views[rootId]||{}, opts||{});
+  const v = OR.views[rootId] = Object.assign({tab:"open", pair:"", period:"ytd", dfrom:"", dto:"", side:""}, OR.views[rootId]||{}, opts||{});
   root.innerHTML = "<div class='otabs'>"+
     [["open","Open orders"],["ohist","Order history"],["thist","Trade history"]].concat(v.assets?[["assets","Assets"]]:[])
       .map(([k,l])=>"<button data-ot='"+k+"' class='"+(v.tab===k?"on":"")+"'>"+l+(k==="open"?" <span class='cnt' data-cnt></span>":"")+"</button>").join("")+
     "<span class='sp'></span><div class='ofil'>"+
       "<select data-f='pair'><option value=''>All pairs</option></select>"+
-      "<select data-f='days' title='Period'><option value='1'>24h</option><option value='7'>7 days</option><option value='30'>30 days</option><option value='90'>90 days</option><option value='0' selected>All</option></select>"+
+      "<select data-f='days' title='Period'><option value='1'>24h</option><option value='7'>7 days</option><option value='30'>30 days</option><option value='90'>90 days</option>"+
+        "<option value='ytd'>Since 1 Jan</option><option value='all'>All</option><option value='custom'>Custom dates…</option></select>"+
+      "<span class='ofdates' data-f='dates'><input type='date' data-f='dfrom' title='From'><span class='muted'>–</span><input type='date' data-f='dto' title='To'></span>"+
       "<button class='btn sm' data-act='refresh' title='Refresh'>↻</button>"+
       "<button class='btn sm' data-act='cancelall'>Cancel all</button></div></div>"+
     "<div class='obody'></div>";
@@ -2234,8 +2263,13 @@ OR.mount = function(rootId, opts){
     root.querySelectorAll(".otabs [data-ot]").forEach(x=>x.classList.toggle("on", x===b));
     if((v.tab==="ohist"||v.tab==="thist") && !OR.tradesAt) OR.refresh("trades"); else OR.render(rootId); });
   root.querySelector("[data-f='pair']").onchange = (e)=>{ v.pair = e.target.value; OR.render(rootId); };
-  root.querySelector("[data-f='days']").value = String(v.days);
-  root.querySelector("[data-f='days']").onchange = (e)=>{ v.days = Number(e.target.value); OR.render(rootId); };
+  root.querySelector("[data-f='days']").value = String(v.period);
+  const periodChanged = ()=>{ const r = OR.range(v); if(OR.tradesAt && (!OR.tradesFrom || (r.from && r.from < OR.tradesFrom) || (!r.from && OR.tradesFrom))) OR.refresh("trades"); else OR.render(rootId); };
+  root.querySelector("[data-f='days']").onchange = (e)=>{ v.period = e.target.value; periodChanged(); };
+  const y0 = new Date(new Date().getFullYear(),0,1), iso = (d)=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  const df = root.querySelector("[data-f='dfrom']"), dt = root.querySelector("[data-f='dto']");
+  df.value = v.dfrom || iso(y0); dt.value = v.dto || iso(new Date()); v.dfrom = df.value; v.dto = dt.value;
+  df.onchange = ()=>{ v.dfrom = df.value; periodChanged(); }; dt.onchange = ()=>{ v.dto = dt.value; OR.render(rootId); };
   root.querySelector("[data-act='refresh']").onclick = ()=>OR.refresh(v.tab==="open" ? "full" : "trades");
   root.querySelector("[data-act='cancelall']").onclick = ()=>OR.cancelAll(v);
   OR.render(rootId);
@@ -2250,12 +2284,14 @@ OR.render = function(rootId, loading){
   const pairs = new Set(candidatePairs()); openList.forEach(o=>pairs.add(o.pair)); Object.values(OR.trades).forEach(t=>pairs.add(t.pair));
   const sel = root.querySelector("[data-f='pair']"), cur = v.pair;
   sel.innerHTML = "<option value=''>All pairs</option>"+Array.from(pairs).sort().map(p=>"<option value='"+esc(p)+"'"+(p===cur?" selected":"")+">"+esc(prettyPair(p))+"</option>").join("");
-  root.querySelector("[data-f='days']").style.display = v.tab==="thist"||v.tab==="ohist" ? "" : "none";
+  const hist = v.tab==="thist"||v.tab==="ohist";
+  root.querySelector("[data-f='days']").style.display = hist ? "" : "none";
+  root.querySelector("[data-f='dates']").style.display = hist && v.period==="custom" ? "" : "none";
   root.querySelector("[data-act='cancelall']").style.display = v.tab==="open" && openList.length ? "" : "none";
   sel.style.display = v.tab==="assets" ? "none" : "";
   if(!keyed){ body.innerHTML = "<div class='empty'>Add your API key in Settings to see your orders.</div>"; return; }
   const fp = (o)=>!v.pair || o.pair===v.pair;
-  const since = v.days ? Date.now()/1000 - v.days*86400 : 0;
+  const rg = OR.range(v), since = rg.from, until = rg.to || Infinity;
   const spin = loading || OR.busy ? "<div class='note' style='margin:0 0 6px'>Updating…</div>" : "";
   if(v.tab==="open"){
     const list = openList.filter(fp).sort((a,b)=>num(b.timestamp_created)-num(a.timestamp_created));
@@ -2270,7 +2306,7 @@ OR.render = function(rootId, loading){
       : "<div class='empty'>No open orders"+(v.pair?" for "+esc(prettyPair(v.pair)):"")+"</div>");
     body.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>OR.cancel(b.dataset.cancel, b.dataset.desc));
   } else if(v.tab==="thist"){
-    const list = Object.entries(OR.trades).map(([id,t])=>Object.assign({tid:id}, t)).filter(t=>fp(t) && num(t.timestamp)>=since).sort((a,b)=>num(b.timestamp)-num(a.timestamp));
+    const list = Object.entries(OR.trades).map(([id,t])=>Object.assign({tid:id}, t)).filter(t=>fp(t) && num(t.timestamp)>=since && num(t.timestamp)<=until).sort((a,b)=>num(b.timestamp)-num(a.timestamp));
     let sum = "";
     if(v.pair && list.length){ const [B,Q] = splitPair(v.pair).map(x=>x.toUpperCase()); let bb=0,bq=0,sb=0,sq=0;
       list.forEach(t=>{ const a = num(t.amount), q = a*num(t.rate); if(t.type==="buy"){ bb+=a; bq+=q; } else { sb+=a; sq+=q; } });
@@ -2278,9 +2314,9 @@ OR.render = function(rootId, loading){
         " · sold <b class='down'>"+fmt(sb)+" "+B+"</b> for "+fmt(sq)+" "+Q+(sb?" (avg "+fmt(sq/sb)+")":"")+"</div>"; }
     body.innerHTML = spin + sum + (list.length ? "<div class='oscroll'><table><thead><tr><th>Time</th><th>Pair</th><th>Side</th><th class='r'>Price</th><th class='r'>Amount</th><th class='r'>Total</th><th class='r'>Order</th></tr></thead>"+
       list.map(t=>{ const [B,Q] = splitPair(t.pair).map(x=>x.toUpperCase());
-        return "<tr><td class='muted'>"+ts(t.timestamp).slice(5)+"</td><td class='t'><a class='plink' data-p='"+esc(t.pair)+"'>"+esc(B+"/"+Q)+"</a></td><td class='"+(t.type==="buy"?"up":"down")+"'>"+esc(t.type)+"</td>"+
+        return "<tr><td class='muted'>"+ts(t.timestamp).slice(0,16)+"</td><td class='t'><a class='plink' data-p='"+esc(t.pair)+"'>"+esc(B+"/"+Q)+"</a></td><td class='"+(t.type==="buy"?"up":"down")+"'>"+esc(t.type)+"</td>"+
           "<td class='r'>"+fmt(t.rate)+"</td><td class='r'>"+fmt(t.amount)+" "+esc(B)+"</td><td class='r'>"+fmt(num(t.rate)*num(t.amount))+" "+esc(Q)+"</td><td class='r muted'>"+esc(t.order_id)+"</td></tr>"; }).join("")+"</table></div>"
-      : "<div class='empty'>"+(OR.tradesAt ? "No trades "+(v.days ? "in the last "+(v.days===1?"24 hours":v.days+" days") : "found")+(v.pair?" for "+esc(prettyPair(v.pair)):"")+"." : "Loading…")+"</div>");
+      : "<div class='empty'>"+(OR.tradesAt ? "No trades in this period"+(v.pair?" for "+esc(prettyPair(v.pair)):"")+"." : "Loading…")+"</div>");
   } else if(v.tab==="ohist"){
     // orders: from the local log + orders seen in trade history
     const map = {};
@@ -2288,10 +2324,10 @@ OR.render = function(rootId, loading){
     Object.values(OR.trades).forEach(t=>{ const id = String(t.order_id); if(!id || id==="0") return;
       const m = map[id] || (map[id] = {id, pair:t.pair, side:t.type, rate:0, amount:0, filled:0, ts:num(t.timestamp), kind:"—", status: OR.open[id] ? 0 : 1, fromTrades:true, val:0});
       if(m.fromTrades){ m.filled += num(t.amount); m.amount = m.filled; m.val += num(t.amount)*num(t.rate); m.rate = m.val/m.filled; m.ts = Math.min(m.ts, num(t.timestamp)); } });
-    const list = Object.values(map).filter(o=>fp(o) && o.ts>=since).sort((a,b)=>b.ts-a.ts);
+    const list = Object.values(map).filter(o=>fp(o) && o.ts>=since && o.ts<=until).sort((a,b)=>b.ts-a.ts);
     body.innerHTML = spin + (list.length ? "<div class='oscroll'><table><thead><tr><th>Date</th><th>Pair</th><th>Type</th><th>Side</th><th class='r'>Price</th><th class='r'>Amount</th><th class='r'>Filled</th><th class='r'>Status</th></tr></thead>"+
       list.map(o=>{ const [B,Q] = splitPair(o.pair).map(x=>x.toUpperCase()), st = OSTATUS[o.status] || "—";
-        return "<tr><td class='muted'>"+ts(o.ts).slice(5,16)+"</td><td class='t'><a class='plink' data-p='"+esc(o.pair)+"'>"+esc(B+"/"+Q)+"</a></td><td class='t muted'>"+esc(o.kind)+"</td><td class='"+(o.side==="buy"?"up":"down")+"'>"+esc(o.side)+"</td>"+
+        return "<tr><td class='muted'>"+ts(o.ts).slice(0,16)+"</td><td class='t'><a class='plink' data-p='"+esc(o.pair)+"'>"+esc(B+"/"+Q)+"</a></td><td class='t muted'>"+esc(o.kind)+"</td><td class='"+(o.side==="buy"?"up":"down")+"'>"+esc(o.side)+"</td>"+
           "<td class='r'>"+fmt(o.rate)+"</td><td class='r'>"+fmt(o.amount)+" "+esc(B)+"</td><td class='r'>"+fmt(o.filled)+"</td><td class='r t "+(o.status===1?"up":o.status===0?"":"muted")+"'>"+esc(st)+"</td></tr>"; }).join("")+"</table></div>"
       +"<div class='note'>Shows orders placed from this app (including cancelled ones) and orders found in your trade history. YoBit's API has no complete order history.</div>"
       : "<div class='empty'>No orders in this period.</div>");

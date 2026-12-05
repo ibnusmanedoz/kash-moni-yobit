@@ -544,6 +544,8 @@ def build_private_params(method, p, cfg):
         out = {"count": str(max(1, min(int(p.get("count") or 100), 1000))), "order": "DESC"}
         if p.get("pair"):
             out["pair"] = _pair(p["pair"])
+        if str(p.get("from") or "").isdigit():
+            out["from"] = str(int(p["from"]))  # skip this many newest trades (paging)
         if str(p.get("since") or "").isdigit():
             out["since"] = str(int(p["since"]))  # unix time; per YoBit docs, with "since" only the last week is returned
         return out
