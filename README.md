@@ -28,13 +28,22 @@ A lightweight local app for trading on your YoBit account through the API. It is
 
 **Features**
 
-- **Trade:** tap the market button to open the **market picker**. It has tabs for each base market (USDT, BTC, ETH, DOGE, USD, RUR…), coins sorted by 24h volume with their current price, a search box that covers every market, and ☆ to add favourites. Also a live ticker and order book. The price box follows the best market price until you type your own; tap *live price* to go back to it. Buy/sell with % of balance, and see your open orders with Cancel.
-- **Instant fill:** for pairs with a thin order book. It combines the next orders in the book, up to your balance, into **one order**, so everything fills at once and nothing stays pending. A preview shows how many orders it combines, the average and worst price, and how far the price moves. *Max price move %* stops it from reaching too deep into a thin book, and anything left unfilled is cancelled automatically.
-- **DeFi:** every DeFi pool, with price, liquidity, volume and fee. Pick a pool to get an exact quote from YoBit and swap.
-- **Bridge:** move coins between networks and wrapped versions (USDT ERC20 ⇄ TRC20 / BEP20, WBTC ⇄ BTC, and so on) through YoBit's bridge pools.
-- **Wallet:** pick a coin from the list or type it, see the deposit address with a **QR code**, keep the **minimum deposit** for each coin, and **scan a QR code** with your camera or from a picture to fill in a withdrawal address.
-- **Also:** balances, order lookup, and a week of trade history.
-- **Confirmation:** every order, swap, cancel and withdrawal asks you to confirm before it's sent.
+- **Markets:** every YoBit market in one place: ★ favourites, **Top** (most traded across all markets), USDT, BTC, ETH, DOGE, YO, W (WAVES), USD and RUR, plus shortcuts to DeFi and Bridge. Prices and 24h volume (in $) come from YoBit's public data; inactive pairs are tucked away under "Show inactive pairs". Search covers all 9,000+ pairs.
+- **Trade:** laid out like Binance / Bybit:
+  - **Top bar:** pair, last price (≈ $), 24h change, high, low and volume.
+  - **Order book:** cumulative depth bars; switch between both sides, buys only or sells only; tap a price to use it.
+  - **Chart:** YoBit's own candles (12H, 24H, 7D, 1M, 6M), with volume and a crosshair showing open/high/low/close.
+  - **Order forms:** Buy and Sell side by side, with a LIVE best price, a % slider, and YoBit's fee and Total + fee lines.
+  - **Instant fill (YoBit extra):** combines the next orders into one, so you are filled at once with nothing left pending.
+  - **Side panel:** markets list and market trades.
+  - **Phones:** works like the exchange apps: Trade, Chart and Trades views, with the order form next to a compact book.
+- **Orders:** open orders (Cancel / Cancel all), order history and trade history (last 24h, 3 or 7 days, by pair, with buy/sell totals and average prices).
+- **DeFi** and **Bridge:** swap in any DeFi pool, or move coins between networks (USDT ERC20 ⇄ TRC20 / BEP20, WBTC ⇄ BTC…), with an exact quote first.
+- **Wallet:** assets with ≈ $ value, deposit address with **QR code** and YoBit's **minimum deposit**, and withdrawals with **QR scanning** (withdrawals are off unless you enable them).
+- **Settings:** several API keys (switch from the 🔑 menu), domain switch (yobit.net / yovip.net).
+- Every order, swap, cancel and withdrawal asks you to confirm first.
+
+YoBit's API has no complete order history. The app also remembers orders you place from it, including cancelled ones, and checks their status with YoBit.
 
 ---
 

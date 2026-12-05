@@ -71,6 +71,7 @@ class Config:
         "withdrawals_enabled": False,
         "recent_pairs": [],
         "coin_notes": {},
+        "pair_ids": {},   # YoBit's internal chart ids, e.g. {"ltc_btc": 1}
         "profiles": {},   # name -> {"key": ..., "secret": ..., "nonce": ...}
         "active": "",
     }
@@ -362,6 +363,66 @@ class YobitClient:
             self.cache[url] = (now, data)
         return data
 
+    # ---- candles (from YoBit's public chart feed, same data as the website chart) ----
+    CHART_MODES = (12, 24, 168, 744, 4464)
+
+    def pair_id(self, pair):
+        """YoBit's website chart uses a numeric pair id. Read it once from the
+        public trade page for that pair and remember it."""
+        known = (self.cfg.get("pair_ids") or {}).get(pair)
+        if known:
+            return int(known)
+        base, quote = pair.upper().split("_")
+        url = "%s/en/trade/%s/%s" % (self.base(), base, quote)
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
+        try:
+            with urllib.request.urlopen(req, timeout=25, context=SSL_CTX) as r:
+                html = r.read(400000).decode("utf-8", "replace")
+        except Exception:
+            raise ApiError("Chart is not available right now.")
+        m = re.search(r"pair_id\s*[=:]\s*[\"']?(\d+)", html)
+        t = re.search(r"<title>([^<]*)</title>", html, re.I)
+        title = (t.group(1) if t else "").lower()
+        if not m or ("%s/%s" % (base.lower(), quote.lower())) not in title:
+            raise ApiError("YoBit has no chart for this pair.")
+        pid = int(m.group(1))
+        with self.cfg.lock:
+            ids = dict(self.cfg.data.get("pair_ids") or {})
+            ids[pair] = pid
+            self.cfg.data["pair_ids"] = ids
+            self.cfg.save()
+        return pid
+
+    def chart(self, pair, mode):
+        if not PAIR_RE.match(pair or ""):
+            raise ApiError("Invalid pair")
+        mode = int(mode or 24)
+        if mode not in self.CHART_MODES:
+            raise ApiError("Invalid chart range")
+        pid = self.pair_id(pair)
+        url = "%s/ajax/system_chart.php" % self.base()
+        now = time.time()
+        key = "chart:%s:%d" % (pair, mode)
+        with self.cache_lock:
+            hit = self.cache.get(key)
+            if hit and now - hit[0] < 30:
+                return hit[1]
+        body = urllib.parse.urlencode({"method": "chart", "pair_id": pid, "mode": mode}).encode()
+        req = urllib.request.Request(url, data=body, method="POST", headers={
+            "User-Agent": USER_AGENT, "Accept": "application/json",
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "X-Requested-With": "XMLHttpRequest"})
+        data = self._request(req)
+        rows = []
+        for c in (data.get("data") if isinstance(data, dict) else None) or []:
+            if isinstance(c, list) and len(c) >= 7:
+                # [time ms, volume base, volume quote, open, high, low, close]
+                rows.append([int(c[0]), c[1], c[2], c[3], c[4], c[5], c[6]])
+        out = {"pair": pair, "mode": mode, "candles": rows}
+        with self.cache_lock:
+            self.cache[key] = (now, out)
+        return out
+
     def pair_list(self):
         info = self.public("info")
         out = {}
@@ -483,6 +544,8 @@ def build_private_params(method, p, cfg):
         out = {"count": str(max(1, min(int(p.get("count") or 100), 1000))), "order": "DESC"}
         if p.get("pair"):
             out["pair"] = _pair(p["pair"])
+        if str(p.get("since") or "").isdigit():
+            out["since"] = str(int(p["since"]))  # unix time; YoBit keeps about a week
         return out
     if method == "GetDepositAddress":
         coin = str(p.get("coinName", "")).strip()
@@ -675,6 +738,8 @@ class Handler(BaseHTTPRequestHandler):
             if method == "Trade":
                 cfg.add_recent_pair(params["pair"])
             return res.get("return", res)
+        if path == "/api/chart":
+            return cl.chart(str(b.get("pair", "")).lower(), b.get("mode", 24))
         if path == "/api/defi":
             return cl.defi_info(str(b.get("pools", "")).lower())
         if path == "/api/coinnote":

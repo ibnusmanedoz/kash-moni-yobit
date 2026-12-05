@@ -21,7 +21,7 @@ class ApiError extends Error {}
 // ---------------------------------------------------------------- settings
 const DEFAULTS = {
   base: KNOWN_BASES[0], save_secret: true, withdrawals_enabled: false,
-  recent_pairs: [], coin_notes: {}, profiles: {}, active: ""
+  recent_pairs: [], coin_notes: {}, pair_ids: {}, profiles: {}, active: ""
 };
 const memSecrets = {};
 let cfg = loadCfg();
@@ -137,6 +137,37 @@ async function defiInfo(pools){
   if(pools){ if(!PAIRS_RE.test(pools)) throw new ApiError("Invalid pool list"); url += "/" + pools; }
   return cached(url, 3000);
 }
+// ---------------------------------------------------------------- candles
+// Same data as the chart on YoBit's website. The chart needs YoBit's numeric
+// pair id, which we read once from the pair's public trade page.
+const CHART_MODES = [12, 24, 168, 744, 4464];
+async function pairId(pair){
+  const known = (cfg.pair_ids || {})[pair];
+  if(known) return known;
+  const [b, q] = pair.toUpperCase().split("_");
+  let html = "";
+  try{ const r = await fetch(base() + "/en/trade/" + b + "/" + q, {cache: "no-store"}); html = await r.text(); }
+  catch(e){ throw new ApiError("Chart is not available right now."); }
+  const m = html.match(/pair_id\s*[=:]\s*["']?(\d+)/), t = html.match(/<title>([^<]*)<\/title>/i);
+  if(!m || !t || t[1].toLowerCase().indexOf((b + "/" + q).toLowerCase()) < 0) throw new ApiError("YoBit has no chart for this pair.");
+  cfg.pair_ids = Object.assign({}, cfg.pair_ids || {}, {[pair]: parseInt(m[1], 10)}); saveCfg();
+  return cfg.pair_ids[pair];
+}
+async function chartData(pair, mode){
+  if(!PAIR_RE.test(pair || "")) throw new ApiError("Invalid pair");
+  mode = parseInt(mode || 24, 10);
+  if(CHART_MODES.indexOf(mode) < 0) throw new ApiError("Invalid chart range");
+  const key = "chart:" + pair + ":" + mode, hit = cache.get(key);
+  if(hit && Date.now() - hit.t < 30000) return hit.d;
+  const pid = await pairId(pair);
+  const d = await http(base() + "/ajax/system_chart.php", {method: "POST", body: "method=chart&pair_id=" + pid + "&mode=" + mode,
+    headers: {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "X-Requested-With": "XMLHttpRequest", "Accept": "application/json"}});
+  const candles = ((d && d.data) || []).filter(c => Array.isArray(c) && c.length >= 7).map(c => [parseInt(c[0], 10), c[1], c[2], c[3], c[4], c[5], c[6]]);
+  const out = {pair, mode, candles};
+  cache.set(key, {t: Date.now(), d: out});
+  return out;
+}
+
 async function pairList(){
   const info = await publicCall("info");
   const out = {};
@@ -210,6 +241,7 @@ function buildPrivateParams(method, p){
   if(method === "TradeHistory"){
     const out = {count: String(Math.max(1, Math.min(parseInt(p.count || 100, 10) || 100, 1000))), order: "DESC"};
     if(p.pair) out.pair = cleanPair(p.pair);
+    if(/^\d+$/.test(String(p.since || ""))) out.since = String(parseInt(p.since, 10));  // unix time; YoBit keeps about a week
     return out;
   }
   if(method === "GetDepositAddress"){
@@ -307,6 +339,7 @@ async function route(path, b){
     case "/api/pairs": return pairList();
     case "/api/public": return publicCall(String(b.method), String(b.pairs || "").toLowerCase(), b.limit);
     case "/api/defi": return defiInfo(String(b.pools || "").toLowerCase());
+    case "/api/chart": return chartData(String(b.pair || "").toLowerCase(), b.mode);
     case "/api/private": {
       const method = String(b.method || "");
       const params = buildPrivateParams(method, b.params);
