@@ -39,7 +39,7 @@ A lightweight local app for trading on your YoBit account through the API. It is
   - **Phones:** works like the exchange apps: Trade, Chart and Trades views, with the order form next to a compact book.
 - **Orders:** open orders (Cancel / Cancel all), order history and trade history (24h, 7, 30, 90 days, since 1 January, all, or your own From/To dates; by pair, with buy/sell totals and average prices).
 - **DeFi** and **Bridge:** swap in any DeFi pool, or move coins between networks (USDT ERC20 ⇄ TRC20 / BEP20, WBTC ⇄ BTC…), with an exact quote first.
-- **Wallet:** assets with ≈ $ value, deposit address with **QR code** and YoBit's **minimum deposit**, and withdrawals with **QR scanning** (withdrawals are off unless you enable them).
+- **Wallet:** assets with ≈ $ value, deposit address with **QR code** and YoBit's **minimum deposit**, and withdrawals with **QR scanning** and a **Max** button (withdraws your whole balance; YoBit takes its fee from that amount, and the app shows what the recipient gets). Withdrawals are off unless you enable them. **History** shows withdrawals and DeFi/Bridge swaps made from the app, plus deposits the app notices on your deposit addresses; the full record is on YoBit's website (YoBit's API has no deposit, withdrawal or DeFi history).
 - **Settings:** several API keys (switch from the 🔑 menu), domain switch (yobit.net / yovip.net).
 - Every order, swap, cancel and withdrawal asks you to confirm first.
 

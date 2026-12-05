@@ -1134,12 +1134,15 @@ main{max-width:1640px}
 .otabs{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--line);margin:-2px 0 10px;flex-wrap:wrap}
 .otabs button[data-ot]{background:none;border:0;color:var(--muted);padding:8px 10px;cursor:pointer;font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .otabs button[data-ot].on{color:var(--text);border-bottom-color:var(--warn)}
+.otabs button[data-wh]{background:none;border:0;color:var(--muted);padding:8px 10px;cursor:pointer;font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.otabs button[data-wh].on{color:var(--text);border-bottom-color:var(--warn)}
+a.btn{color:var(--text);text-decoration:none;display:inline-block}
 .otabs .sp{flex:1}
 .otabs .cnt{color:var(--muted);font-weight:500}
 .ofil{display:flex;gap:6px;align-items:center;padding:4px 0}
 .ofil select{width:auto;padding:4px 8px;font-size:12px}
 .ofdates{display:flex;align-items:center;gap:4px}.ofdates input{width:auto;padding:3px 6px;font-size:12px;color-scheme:dark}
-@media (max-width:759px){.ofil{flex-wrap:wrap}}
+@media (max-width:759px){.ofil{flex-wrap:wrap}#wdOn .field{max-width:none !important;flex-basis:100%}}
 .oscroll{overflow-x:auto}
 .osum{font-size:12.5px;color:var(--muted);margin-bottom:8px}
 .osum b{font-family:var(--mono);font-weight:500;color:var(--text)}
@@ -1376,17 +1379,23 @@ main{max-width:1640px}
       <div class="row">
         <div class="field" style="max-width:200px"><label>Coin</label>
           <input id="wdCoin" list="coinlist" placeholder="e.g. BTC" spellcheck="false" autocomplete="off"></div>
-        <div class="field" style="max-width:220px"><label>Amount <span class="muted" id="wdAvail"></span></label>
-          <input class="num" id="wdAmt" inputmode="decimal"></div>
+        <div class="field" style="max-width:300px"><label>Amount <span class="muted" id="wdAvail"></span></label>
+          <div class="inline"><input class="num" id="wdAmt" inputmode="decimal" autocomplete="off"><button class="btn" id="wdMax" title="Withdraw everything (fee included)">Max</button></div></div>
       </div>
       <div style="margin-top:10px"><label>Destination address</label>
         <div class="inline"><input class="num" id="wdAddr" spellcheck="false" autocomplete="off">
           <button class="btn" id="scanAddr" title="Scan a QR code">⌗ Scan</button></div></div>
       <div style="margin-top:10px"><label>Type or paste the address again</label>
         <input class="num" id="wdAddr2" spellcheck="false" autocomplete="off"></div>
+      <div id="wdCalc" style="margin-top:10px;max-width:520px"></div>
       <button class="btn sell" id="wdBtn" style="margin-top:12px">Withdraw…</button>
       <div class="note">Double-check the network and address. Crypto withdrawals can't be reversed.</div>
     </div>
+  </div>
+  <div class="card">
+    <h2>History <span class="sp"></span><a class="btn sm" id="ybHist" target="_blank" rel="noopener" style="text-transform:none;letter-spacing:0">Full history on YoBit ↗</a></h2>
+    <div class="otabs" id="whTabs" style="margin-top:0"><button data-wh="wd" class="on">Withdrawals</button><button data-wh="swap">DeFi &amp; Bridge swaps</button><button data-wh="dep">Deposits</button></div>
+    <div id="whBody"></div>
   </div>
 </section>
 
@@ -1531,7 +1540,7 @@ function showTab(name){
   document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on", t.id==="tab-"+name));
   store("tab", name);
   const keyed = S.status && S.status.key_set;
-  if(name==="wallet" && keyed) loadBalances();
+  if(name==="wallet"){ if(keyed) loadBalances(); renderWalletHist(); }
   if((name==="defi"||name==="bridge") && keyed) loadBalances(true);
   if(name==="defi"||name==="bridge") loadPools();
   if(name==="markets"){ renderMkTabs("page"); renderMk("page"); loadAllTickers(); }
@@ -1606,7 +1615,7 @@ async function switchProfile(name){
 }
 function afterKeyChange(){
   S.funds = {}; S.fundsAll = {}; OR.open = {}; OR.trades = {}; OR.tradesAt = 0; renderBalances(); updateForms(); $("keyRights").innerHTML = "";
-  $("depOut").innerHTML = "";
+  $("depOut").innerHTML = ""; renderWalletHist();
   if(S.status.key_set){ loadBalances(true); OR.refresh("full"); } else OR.renderAll();
 }
 $("newKeyForm").onclick = ()=>{ $("profName").value = ""; $("apiKey").value = ""; $("apiSecret").value = ""; $("profName").focus(); };
@@ -2524,6 +2533,9 @@ function SwapPanel(root, title){
       if(!await confirmBox("Confirm swap", html, "Swap now", "primary")) return;
       const r = await priv("DefiSwap", {pool:P.pool, PayCurrency:P.pay, PayAmount:amt});
       const info = r.info || {};
+      hlogAdd("slog", {kind: root.id==="bridgeSwap" ? "Bridge" : "DeFi", pool:P.pool, pay:String(info.pay_currency||P.pay).toLowerCase(), pay_amount:String(info.pay_amount||amt),
+        get:String(info.get_currency||P.other()).toLowerCase(), get_amount:String(info.get_amount||""), fee:String(info.fee_total||""), fee_cur:String(info.fee_total_currency||"").toLowerCase(),
+        price:String(info.price_of_swap||"")});
       toast("Swapped "+fmt(info.pay_amount||amt)+" "+P.pay.toUpperCase()+" → "+fmt(info.get_amount)+" "+P.other().toUpperCase(), "ok");
       el("amt").value = ""; el("get").value = ""; el("info").innerHTML = "";
       if(r.user){ el("info").innerHTML = "<div class='note'>New balances: "+fmt(r.user.new_balance1)+" "+esc(String(r.user.new_balance1_currency||"").toUpperCase())+
@@ -2564,6 +2576,7 @@ $("getDep").onclick = async ()=>{
   try{
     const r = await priv("GetDepositAddress", {coinName:c, need_new:$("depNew").checked});
     const addr = String(r.address||"");
+    depSnapshot(c, addr, r.processed_amount);
     const fromApi = minFromResponse(r), saved = (S.status.coin_notes||{})[c], known = YOBIT_DEPOSIT_INFO[c.replace(/[^A-Z0-9]/g,"")];
     const minVal = saved ? "<span class='warn'>"+fmt(saved)+" "+esc(c)+"</span> <span class='muted'>(your value)</span>"
       : known && known.min ? "<span class='warn'>"+fmt(known.min)+" "+esc(c)+"</span> <span class='muted'>(YoBit, checked "+YOBIT_INFO_DATE+")</span>"
@@ -2591,11 +2604,37 @@ $("getDep").onclick = async ()=>{
 $("depCoin").addEventListener("keydown", e=>{ if(e.key==="Enter") $("getDep").onclick(); });
 
 // ---------- wallet: withdraw with QR scanning ----------
+// Withdrawal fees read from YoBit's own withdrawal windows on 5 Dec 2026.
+// YoBit takes the fee OUT of the amount you withdraw: the address receives amount − fee.
+const YOBIT_WD_FEE = {BTC:"0.0012", ETH:"0.001", LTC:"0.005", DASH:"0.002", TON:"0.1", WAVES:"0.01", ETC:"0.005",
+  USDTBEP20:"0.5", USDTERC20:"5", USDT:"5", USDTTRC20:"5"};
+const coinKey = (c)=>String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+function wdFee(c){ const k = coinKey(c); return k in YOBIT_WD_FEE ? num(YOBIT_WD_FEE[k]) : null; }
 function updateWdAvail(){
   const c = $("wdCoin").value.trim().toLowerCase();
   $("wdAvail").textContent = c && S.status.key_set ? "(available "+fmt(S.funds[c]||0)+")" : "";
+  updateWdCalc();
+}
+function updateWdCalc(){
+  const c = $("wdCoin").value.trim().toUpperCase(), amt = num($("wdAmt").value), fee = wdFee(c);
+  if(!c){ $("wdCalc").innerHTML = ""; return; }
+  let h = kv("Withdrawal fee", fee!=null ? fmt(fee)+" "+esc(c)+" <span class='muted'>(YoBit, 5 Dec 2026)</span>" : "<span class='muted'>not known for this coin — YoBit takes it from the amount</span>");
+  h += kv("Recipient gets", fee!=null && amt>0 ? fmt(Math.max(0, amt-fee))+" "+esc(c) : "–", "up");
+  if(fee!=null && amt>0 && amt<=fee) h += "<div class='down' style='font-size:12px'>The amount must be more than the fee.</div>";
+  const av = num(S.funds[c.toLowerCase()]);
+  if(amt>0 && S.status.key_set && amt>av) h += "<div class='down' style='font-size:12px'>More than your available "+fmt(av)+" "+esc(c)+".</div>";
+  $("wdCalc").innerHTML = h;
 }
 $("wdCoin").addEventListener("input", updateWdAvail);
+$("wdAmt").addEventListener("input", updateWdCalc);
+$("wdMax").onclick = ()=>{
+  const c = $("wdCoin").value.trim().toLowerCase();
+  if(!c){ toast("Pick a coin first", "err"); return; }
+  if(!S.status.key_set){ toast("Add your API key in Settings", "err"); return; }
+  const av = S.funds[c];
+  if(!(num(av)>0)){ toast("No "+c.toUpperCase()+" available", "err"); return; }
+  $("wdAmt").value = String(av); updateWdCalc();   // whole balance; YoBit deducts the fee from it
+};
 const Scan = { stream:null, raf:0, detector:null, canvas:document.createElement("canvas"), jsqr:null };
 function loadJsQR(){
   if(window.jsQR) return Promise.resolve(window.jsQR);
@@ -2672,14 +2711,70 @@ $("wdBtn").onclick = async ()=>{
   const coin = $("wdCoin").value.trim().toUpperCase(), amt = $("wdAmt").value.trim(), a1 = $("wdAddr").value.trim(), a2 = $("wdAddr2").value.trim();
   if(!coin || !(num(amt)>0) || !a1){ toast("Fill in coin, amount and address", "err"); return; }
   if(a1!==a2){ toast("The two addresses don't match", "err"); return; }
+  const fee = wdFee(coin);
+  if(fee!=null && num(amt)<=fee){ toast("The amount must be more than the "+fmt(fee)+" "+coin+" fee", "err"); return; }
   const ok = await confirmBox("Withdraw "+esc(amt)+" "+esc(coin)+"?",
+    kv("Amount", esc(amt)+" "+esc(coin)) + kv("Withdrawal fee", fee!=null ? fmt(fee)+" "+esc(coin) : "taken by YoBit") +
+    kv("Recipient gets", fee!=null ? fmt(num(amt)-fee)+" "+esc(coin) : "amount − YoBit's fee", "up") +
     "<div class='kv'><span>To</span></div><div class='addr'>"+esc(a1)+"</div><div class='warnbox' style='margin-top:10px'>This can't be undone. Make sure the address is on the right network.</div>",
     "Withdraw", "sell");
   if(!ok) return;
-  try{ await priv("WithdrawCoinsToAddress", {coinName:coin, amount:amt, address:a1}); toast("Withdrawal request sent", "ok");
-    $("wdAmt").value=""; $("wdAddr").value=""; $("wdAddr2").value=""; loadBalances(true); }
+  try{ const r = await priv("WithdrawCoinsToAddress", {coinName:coin, amount:amt, address:a1}); toast("Withdrawal request sent", "ok");
+    hlogAdd("wlog", {coin, amount:amt, fee: fee!=null ? String(fee) : "", address:a1, server_time: r && r.server_time});
+    $("wdAmt").value=""; $("wdAddr").value=""; $("wdAddr2").value=""; updateWdCalc(); loadBalances(true); renderWalletHist(); }
   catch(e){ toast(e.message, "err"); }
 };
+
+// ---------- wallet history ----------
+// YoBit's API has no deposit, withdrawal or DeFi history, so the app keeps its own
+// record of what you do here, per API key. The full history is on YoBit's website.
+function hlog(name){ try{ return JSON.parse(load(name)||"[]"); }catch(e){ return []; } }
+function hlogAdd(name, rec){ const l = hlog(name); l.unshift(Object.assign({ts:Math.floor(Date.now()/1000), prof:(S.status&&S.status.active)||""}, rec)); store(name, JSON.stringify(l.slice(0,500))); }
+const myLog = (name)=> hlog(name).filter(r=>!r.prof || r.prof===((S.status&&S.status.active)||""));
+function depSnapshot(coin, addr, processed){
+  // "Deposited via this address" only ever grows: a rise since last check = a new deposit
+  if(processed==null) return;
+  const prof = (S.status&&S.status.active)||"", l = hlog("dsnap");
+  const prev = l.find(x=>x.coin===coin && x.address===addr && (x.prof||"")===prof);
+  const now = num(processed);
+  if(prev && now > num(prev.processed)) hlogAdd("dlog", {coin, amount:String(+(now-num(prev.processed)).toFixed(8)), address:addr});
+  const rest = l.filter(x=>!(x.coin===coin && x.address===addr && (x.prof||"")===prof));
+  rest.unshift({coin, address:addr, processed:String(processed), ts:Math.floor(Date.now()/1000), prof});
+  store("dsnap", JSON.stringify(rest.slice(0,200)));
+}
+let WH_TAB = "wd";
+document.querySelectorAll("#whTabs [data-wh]").forEach(b=>b.onclick=()=>{ WH_TAB = b.dataset.wh;
+  document.querySelectorAll("#whTabs [data-wh]").forEach(x=>x.classList.toggle("on", x===b)); renderWalletHist(); });
+function shortAddr(a){ a = String(a||""); return a.length > 18 ? a.slice(0,8)+"…"+a.slice(-6) : a; }
+function renderWalletHist(){
+  const body = $("whBody"); if(!body) return;
+  $("ybHist").href = ((S.status&&S.status.base)||"https://yobit.net") + "/en/history/";
+  const note = (t)=>"<div class='note'>"+t+"</div>";
+  if(WH_TAB==="wd"){
+    const l = myLog("wlog");
+    body.innerHTML = (l.length ? "<div class='oscroll'><table><thead><tr><th>Date</th><th>Coin</th><th class='r'>Amount</th><th class='r'>Fee</th><th class='r'>Recipient gets</th><th>To</th></tr></thead>"+
+      l.map(w=>"<tr><td class='muted'>"+ts(w.ts).slice(0,16)+"</td><td class='t'><b>"+esc(w.coin)+"</b></td><td class='r'>"+fmt(w.amount)+"</td><td class='r muted'>"+(w.fee?fmt(w.fee):"–")+"</td>"+
+        "<td class='r up'>"+(w.fee?fmt(num(w.amount)-num(w.fee)):"–")+"</td><td class='t' title='"+esc(w.address)+"' style='font-family:var(--mono)'>"+esc(shortAddr(w.address))+"</td></tr>").join("")+"</table></div>"
+      : "<div class='empty'>No withdrawals made from this app yet.</div>") +
+      note("Withdrawal requests sent from this app. YoBit's API doesn't report their status or transaction ID — check <b>Full history on YoBit</b> for that.");
+  } else if(WH_TAB==="swap"){
+    const l = myLog("slog");
+    body.innerHTML = (l.length ? "<div class='oscroll'><table><thead><tr><th>Date</th><th>Type</th><th>Pool</th><th class='r'>Paid</th><th class='r'>Received</th><th class='r'>Fee</th></tr></thead>"+
+      l.map(w=>{ const [a,b] = splitPair(w.pool); return "<tr><td class='muted'>"+ts(w.ts).slice(0,16)+"</td><td class='t muted'>"+esc(w.kind)+"</td><td class='t'>"+esc(a.toUpperCase()+"/"+b.toUpperCase())+"</td>"+
+        "<td class='r down'>"+fmt(w.pay_amount)+" "+esc(w.pay.toUpperCase())+"</td><td class='r up'>"+fmt(w.get_amount)+" "+esc(w.get.toUpperCase())+"</td><td class='r muted'>"+(w.fee?fmt(w.fee)+" "+esc(w.fee_cur.toUpperCase()):"–")+"</td></tr>"; }).join("")+"</table></div>"
+      : "<div class='empty'>No DeFi or Bridge swaps made from this app yet.</div>") +
+      note("Swaps made from this app. Swaps made on the website are only in <b>Full history on YoBit</b>.");
+  } else {
+    const snaps = myLog("dsnap"), ev = myLog("dlog");
+    body.innerHTML = (ev.length ? "<div class='oscroll'><table><thead><tr><th>Noticed</th><th>Coin</th><th class='r'>Amount</th><th>Address</th></tr></thead>"+
+      ev.map(d=>"<tr><td class='muted'>"+ts(d.ts).slice(0,16)+"</td><td class='t'><b>"+esc(d.coin)+"</b></td><td class='r up'>+"+fmt(d.amount)+"</td><td class='t' style='font-family:var(--mono)' title='"+esc(d.address)+"'>"+esc(shortAddr(d.address))+"</td></tr>").join("")+"</table></div>"
+      : "") +
+      (snaps.length ? "<div class='osum' style='margin-top:10px'>Total received per deposit address (as reported by YoBit)</div><div class='oscroll'><table><thead><tr><th>Coin</th><th>Address</th><th class='r'>Received so far</th><th class='r'>Last checked</th></tr></thead>"+
+        snaps.map(d=>"<tr><td class='t'><b>"+esc(d.coin)+"</b></td><td class='t' style='font-family:var(--mono)' title='"+esc(d.address)+"'>"+esc(shortAddr(d.address))+"</td><td class='r'>"+fmt(d.processed)+"</td><td class='r muted'>"+ts(d.ts).slice(0,16)+"</td></tr>").join("")+"</table></div>"
+        : "<div class='empty'>Open a coin's deposit address above to start tracking it.</div>") +
+      note("YoBit's API only tells the app the total received on each deposit address. When that total goes up between checks, the app lists it as a deposit above. Exact deposit times and transaction IDs are in <b>Full history on YoBit</b>.");
+  }
+}
 
 // ---------- start ----------
 (async function init(){
