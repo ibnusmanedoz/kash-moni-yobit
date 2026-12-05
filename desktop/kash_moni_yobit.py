@@ -545,7 +545,7 @@ def build_private_params(method, p, cfg):
         if p.get("pair"):
             out["pair"] = _pair(p["pair"])
         if str(p.get("since") or "").isdigit():
-            out["since"] = str(int(p["since"]))  # unix time; YoBit keeps about a week
+            out["since"] = str(int(p["since"]))  # unix time; per YoBit docs, with "since" only the last week is returned
         return out
     if method == "GetDepositAddress":
         coin = str(p.get("coinName", "")).strip()
@@ -2196,10 +2196,12 @@ OR.fetchOpen = async function(full){
     try{ const r = onlyIds(await priv("OrderInfo", {order_id:o.id}))[o.id]; if(r){ o.status = Number(r.status); o.filled = String(num(r.start_amount)-num(r.amount)); changed = true; } }catch(e){} } }
   if(changed) ologSave(l);
 };
-OR.fetchTrades = async function(sinceDays){
-  const since = Math.floor(Date.now()/1000) - (sinceDays||7)*86400, all = {};
-  try{ Object.assign(all, onlyIds(await priv("TradeHistory", {count:1000, since}))); }catch(e){}
-  for(const p of candidatePairs()){ try{ Object.assign(all, onlyIds(await priv("TradeHistory", {pair:p, count:1000, since}))); }catch(e){} }
+OR.fetchTrades = async function(){
+  // No "since" date: YoBit's docs say that with "since" only the last week is
+  // available, so ask for the newest 1,000 trades instead and filter here.
+  const all = {};
+  try{ Object.assign(all, onlyIds(await priv("TradeHistory", {count:1000}))); }catch(e){}
+  for(const p of candidatePairs()){ try{ Object.assign(all, onlyIds(await priv("TradeHistory", {pair:p, count:1000}))); }catch(e){} }
   OR.trades = all; OR.tradesAt = Date.now();
 };
 OR.refresh = async function(mode){
@@ -2210,7 +2212,7 @@ OR.refresh = async function(mode){
   OR.busy = true; OR.renderAll(true);
   try{
     if(mode==="quick") await OR.fetchOpen(false);
-    else { await OR.fetchOpen(true); const v = Object.values(OR.views).find(v=>v.tab==="ohist"||v.tab==="thist"); if(v || mode==="trades") await OR.fetchTrades(7); }
+    else { await OR.fetchOpen(true); const v = Object.values(OR.views).find(v=>v.tab==="ohist"||v.tab==="thist"); if(v || mode==="trades") await OR.fetchTrades(); }
   } finally {
     OR.busy = false; OR.renderAll();
     if(OR.pending){ const m = OR.pending; OR.pending = null; OR.refresh(m); }
@@ -2218,13 +2220,13 @@ OR.refresh = async function(mode){
 };
 OR.mount = function(rootId, opts){
   const root = $(rootId); if(!root) return;
-  const v = OR.views[rootId] = Object.assign({tab:"open", pair:"", days:7, side:""}, OR.views[rootId]||{}, opts||{});
+  const v = OR.views[rootId] = Object.assign({tab:"open", pair:"", days:0, side:""}, OR.views[rootId]||{}, opts||{});
   root.innerHTML = "<div class='otabs'>"+
     [["open","Open orders"],["ohist","Order history"],["thist","Trade history"]].concat(v.assets?[["assets","Assets"]]:[])
       .map(([k,l])=>"<button data-ot='"+k+"' class='"+(v.tab===k?"on":"")+"'>"+l+(k==="open"?" <span class='cnt' data-cnt></span>":"")+"</button>").join("")+
     "<span class='sp'></span><div class='ofil'>"+
       "<select data-f='pair'><option value=''>All pairs</option></select>"+
-      "<select data-f='days' title='Period'><option value='1'>24h</option><option value='3'>3 days</option><option value='7' selected>7 days</option></select>"+
+      "<select data-f='days' title='Period'><option value='1'>24h</option><option value='7'>7 days</option><option value='30'>30 days</option><option value='90'>90 days</option><option value='0' selected>All</option></select>"+
       "<button class='btn sm' data-act='refresh' title='Refresh'>↻</button>"+
       "<button class='btn sm' data-act='cancelall'>Cancel all</button></div></div>"+
     "<div class='obody'></div>";
@@ -2253,7 +2255,7 @@ OR.render = function(rootId, loading){
   sel.style.display = v.tab==="assets" ? "none" : "";
   if(!keyed){ body.innerHTML = "<div class='empty'>Add your API key in Settings to see your orders.</div>"; return; }
   const fp = (o)=>!v.pair || o.pair===v.pair;
-  const since = Date.now()/1000 - v.days*86400;
+  const since = v.days ? Date.now()/1000 - v.days*86400 : 0;
   const spin = loading || OR.busy ? "<div class='note' style='margin:0 0 6px'>Updating…</div>" : "";
   if(v.tab==="open"){
     const list = openList.filter(fp).sort((a,b)=>num(b.timestamp_created)-num(a.timestamp_created));
@@ -2278,7 +2280,7 @@ OR.render = function(rootId, loading){
       list.map(t=>{ const [B,Q] = splitPair(t.pair).map(x=>x.toUpperCase());
         return "<tr><td class='muted'>"+ts(t.timestamp).slice(5)+"</td><td class='t'><a class='plink' data-p='"+esc(t.pair)+"'>"+esc(B+"/"+Q)+"</a></td><td class='"+(t.type==="buy"?"up":"down")+"'>"+esc(t.type)+"</td>"+
           "<td class='r'>"+fmt(t.rate)+"</td><td class='r'>"+fmt(t.amount)+" "+esc(B)+"</td><td class='r'>"+fmt(num(t.rate)*num(t.amount))+" "+esc(Q)+"</td><td class='r muted'>"+esc(t.order_id)+"</td></tr>"; }).join("")+"</table></div>"
-      : "<div class='empty'>"+(OR.tradesAt ? "No trades in the last "+(v.days===1?"24 hours":v.days+" days")+(v.pair?" for "+esc(prettyPair(v.pair)):"")+". YoBit keeps one week of trade history." : "Loading…")+"</div>");
+      : "<div class='empty'>"+(OR.tradesAt ? "No trades "+(v.days ? "in the last "+(v.days===1?"24 hours":v.days+" days") : "found")+(v.pair?" for "+esc(prettyPair(v.pair)):"")+"." : "Loading…")+"</div>");
   } else if(v.tab==="ohist"){
     // orders: from the local log + orders seen in trade history
     const map = {};

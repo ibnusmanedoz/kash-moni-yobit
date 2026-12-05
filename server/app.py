@@ -545,7 +545,7 @@ def build_private_params(method, p, cfg):
         if p.get("pair"):
             out["pair"] = _pair(p["pair"])
         if str(p.get("since") or "").isdigit():
-            out["since"] = str(int(p["since"]))  # unix time; YoBit keeps about a week
+            out["since"] = str(int(p["since"]))  # unix time; per YoBit docs, with "since" only the last week is returned
         return out
     if method == "GetDepositAddress":
         coin = str(p.get("coinName", "")).strip()
