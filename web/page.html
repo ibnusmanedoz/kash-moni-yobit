@@ -1,0 +1,1423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kash Moni Yobit</title>
+<link rel="icon" href="data:image/svg+xml,<svg viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'><defs><linearGradient id='kmg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%232fe39a'/><stop offset='1' stop-color='%231b8fe0'/></linearGradient></defs><rect width='40' height='40' rx='11' fill='url(%23kmg)'/><circle cx='20' cy='20' r='12.6' fill='none' stroke='%2306231a' stroke-opacity='.28' stroke-width='2.2'/><path d='M15.2 12.5v15M15.2 20.6l8.3-8.1M18.4 17.9l5.8 9.6' fill='none' stroke='%2306231a' stroke-width='3.3' stroke-linecap='round' stroke-linejoin='round'/><circle cx='28.6' cy='11.4' r='2.1' fill='%23fff' fill-opacity='.85'/></svg>">
+<style>
+:root{
+  --bg:#0f1216;--panel:#171b21;--panel2:#1e232b;--line:#2a3039;--text:#e6e9ee;
+  --muted:#8b94a3;--green:#22c07a;--green-bg:rgba(34,192,122,.12);--red:#f0565b;
+  --red-bg:rgba(240,86,91,.12);--accent:#4c8dff;--warn:#f2b84b;
+  --mono:ui-monospace,"Cascadia Mono","Consolas","DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:14px/1.45 system-ui,-apple-system,"Segoe UI",Ubuntu,Roboto,sans-serif}
+body{overflow-x:hidden}
+button,input,select{font:inherit;color:inherit}
+header{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px 18px;padding:8px 18px;
+  border-bottom:1px solid var(--line);background:linear-gradient(180deg,#141920,#121619);position:sticky;top:0;z-index:20}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:34px;height:34px;flex:none;filter:drop-shadow(0 2px 8px rgba(47,227,154,.25))}
+.logo svg{width:100%;height:100%;display:block}
+.bname{font-size:17px;letter-spacing:.2px;white-space:nowrap}
+.bname b{font-weight:700;background:linear-gradient(90deg,#2fe39a,#5fb0ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.bname span{font-weight:500;color:var(--text)}
+.bname small{color:var(--muted);font-size:11px;margin-left:6px;font-weight:400}
+.hright{display:flex;align-items:center;gap:10px;justify-content:flex-end;grid-column:3}
+#profSel{width:auto;padding:5px 8px;font-size:12px;border-radius:20px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block;margin-right:6px}
+.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}
+#conn{font-size:12px;color:var(--muted);display:flex;align-items:center;white-space:nowrap}
+nav{grid-column:2;grid-row:1;display:flex;gap:2px;justify-content:center;flex-wrap:wrap}
+nav button{display:flex;align-items:center;gap:7px;white-space:nowrap;background:none;border:0;padding:8px 11px;border-radius:8px;
+  color:var(--muted);cursor:pointer;font-size:13.5px}
+nav button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+nav button:hover{color:var(--text);background:var(--panel2)}
+nav button.on{color:#fff;background:rgba(76,141,255,.14);box-shadow:inset 0 0 0 1px rgba(76,141,255,.35)}
+nav button.on svg{stroke:#5fb0ff}
+@media (max-width:1240px){#conntext{display:none}nav button{padding:8px 9px}}
+@media (max-width:1060px){header{grid-template-columns:1fr auto}nav{grid-column:1/-1;grid-row:2;justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap}
+  .hright{grid-column:2}}
+@media (max-width:680px){
+  header{position:sticky;padding:8px 12px;grid-template-columns:1fr auto}
+  .bname{font-size:15px}.bname small{display:none}
+  nav{position:fixed;left:0;right:0;bottom:0;top:auto;grid-row:auto;z-index:30;background:rgba(20,24,30,.97);backdrop-filter:blur(8px);
+    border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));gap:0;justify-content:space-between}
+  nav{overflow:visible}
+  nav button{flex-direction:column;gap:3px;font-size:10px;padding:6px 0;min-width:0;flex:1 1 0;letter-spacing:-.1px}
+  nav button span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  nav button svg{width:21px;height:21px}
+  nav button.on{background:none;box-shadow:none}
+  main{padding-bottom:84px !important}
+  #toasts{bottom:78px !important}
+}
+main{padding:16px;max-width:1280px;margin:0 auto}
+.tab{display:none}.tab.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.card h2{font-size:13px;margin:0 0 10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.6px;
+  display:flex;align-items:center;gap:8px}
+.card h2 .sp{flex:1}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 10px;outline:none;width:100%}
+input:focus,select:focus{border-color:var(--accent)}
+input.num{font-family:var(--mono)}
+.field{flex:1;min-width:140px}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:8px 14px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#3a424e}.btn:disabled{opacity:.5;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.buy{background:var(--green);border-color:var(--green);color:#06150e;font-weight:600}
+.btn.sell{background:var(--red);border-color:var(--red);color:#1a0607;font-weight:600}
+.btn.sm{padding:4px 9px;font-size:12px}
+.btn.ghost{background:none}
+.btn.wide{width:100%;margin-top:12px;padding:11px}
+.grid-trade>*{min-width:0}
+.grid-trade{display:grid;grid-template-columns:minmax(260px,1fr) minmax(300px,380px) minmax(260px,1fr);gap:14px}
+.grid-2>*{min-width:0}
+.grid-2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,400px);gap:14px;align-items:start}
+@media (max-width:1000px){.grid-trade{grid-template-columns:1fr 1fr}.grid-trade .book{grid-row:span 2}}
+@media (max-width:760px){.grid-2{grid-template-columns:1fr}.grid-2 .swapcol{order:-1}}
+@media (max-width:680px){.grid-trade{grid-template-columns:1fr}.grid-trade .form{order:-1}.grid-trade .book{grid-row:auto}
+  main{padding:10px}}
+.stats{display:flex;gap:22px;flex-wrap:wrap;font-family:var(--mono);font-size:13px}
+.stats div small{display:block;font-family:system-ui,sans-serif;color:var(--muted);font-size:11px}
+.stats .big{font-size:20px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--muted);font-weight:500;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.4px;
+  padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:6px 8px;border-bottom:1px solid #1f242c;font-family:var(--mono);white-space:nowrap}
+td.t{font-family:inherit}
+th.r,td.r{text-align:right}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--panel2)}
+tr.sel td{background:rgba(76,141,255,.12)}
+.book table td{padding:2px 8px;border:0;position:relative}
+.book .ask td:first-child{color:var(--red)}.book .bid td:first-child{color:var(--green)}
+.book .bar{position:absolute;right:0;top:1px;bottom:1px;z-index:0;opacity:.9}
+.book .ask .bar{background:var(--red-bg)}.book .bid .bar{background:var(--green-bg)}
+.book td span{position:relative;z-index:1}
+.book tr.hl td{background:rgba(242,184,75,.10)}
+.spread{text-align:center;padding:6px;font-family:var(--mono);color:var(--muted);border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);margin:4px 0}
+.scroll{max-height:340px;overflow:auto}
+.book table{table-layout:fixed}.book th:nth-child(1),.book td:nth-child(1){width:38%}
+.book td{overflow:hidden;text-overflow:ellipsis}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:none;padding:7px;border-radius:6px;cursor:pointer;color:var(--muted);font-weight:600}
+.seg button.on.b{background:var(--green);color:#06150e}.seg button.on.s{background:var(--red);color:#1a0607}
+.seg button.on.n{background:var(--panel2);color:var(--text)}
+.seg.small{margin-bottom:10px}.seg.small button{padding:5px;font-size:12px}
+.pct{display:flex;gap:6px;margin:8px 0}.pct button{flex:1}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);margin:4px 0}
+.kv b{color:var(--text);font-family:var(--mono);font-weight:500;text-align:right}
+.up{color:var(--green)}.down{color:var(--red)}.muted{color:var(--muted)}.warn{color:var(--warn)}
+.empty{color:var(--muted);text-align:center;padding:18px;font-size:13px}
+.note{font-size:12px;color:var(--muted);margin-top:8px}
+.warnbox{border:1px solid rgba(242,184,75,.4);background:rgba(242,184,75,.08);color:#f5d394;border-radius:8px;padding:10px;font-size:13px}
+.addr{font-family:var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;word-break:break-all;margin-top:8px}
+.labelrow{display:flex;justify-content:space-between;align-items:center}
+.labelrow .lnk{font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:0}
+.labelrow .lnk.on{color:var(--muted)}
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:60;max-width:min(420px,92vw)}
+.toast{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--accent);padding:10px 12px;border-radius:8px;
+  box-shadow:0 6px 24px rgba(0,0,0,.4);font-size:13px}
+.toast.err{border-left-color:var(--red)}.toast.ok{border-left-color:var(--green)}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:40;padding:16px}
+.overlay.on{display:flex}
+.overlay .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;width:min(440px,100%);max-height:92vh;overflow:auto}
+.overlay h3{margin:0 0 10px;font-size:16px}
+.overlay .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);margin:8px 0}
+.check input{width:auto}
+.tag{font-size:11px;padding:2px 6px;border-radius:4px;background:var(--panel2);color:var(--muted);font-family:system-ui}
+.live{font-size:11px;color:var(--muted);display:flex;gap:6px;align-items:center;cursor:pointer;text-transform:none;letter-spacing:0;margin:0}
+.live input{width:auto}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{font-size:12px;padding:3px 9px;border-radius:12px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-family:var(--mono)}
+.chip:hover{border-color:var(--accent)}
+.qrwrap{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:10px}
+.qr{background:#fff;border-radius:8px;padding:8px;line-height:0;flex:none}
+.qr svg{width:190px;height:190px;display:block}
+.qrinfo{flex:1;min-width:220px}
+.inline{display:flex;gap:6px}.inline input{flex:1}
+#scanVideo{width:100%;border-radius:8px;background:#000;display:block;max-height:60vh}
+.bridgecards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.bcard{border:1px solid var(--line);border-radius:9px;padding:12px;cursor:pointer;background:var(--bg)}
+.bcard:hover{border-color:#3a424e}.bcard.sel{border-color:var(--accent);background:rgba(76,141,255,.06)}
+.bcard .t{font-weight:600;margin-bottom:6px}
+.bcard .s{font-size:12px;color:var(--muted);font-family:var(--mono)}
+.netb{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--panel2);color:var(--muted);margin-left:4px;vertical-align:middle;font-weight:500}
+.pairbtn{display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:9px;
+  padding:7px 12px;cursor:pointer;min-width:190px;font-size:18px;font-weight:650;color:var(--text)}
+.pairbtn:hover{border-color:var(--accent)}
+.pairbtn .q{color:var(--muted);font-weight:500;font-size:15px}
+.pairbtn svg{width:18px;height:18px;margin-left:auto;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.overlay .box.pk{width:min(560px,100%);padding:0;display:flex;flex-direction:column;height:min(640px,88vh);overflow:hidden}
+.pkhead{display:flex;gap:8px;padding:12px 12px 8px}
+.pkhead input{font-size:15px}
+.pktabs{display:flex;gap:4px;padding:0 12px 8px;overflow-x:auto;flex:none;border-bottom:1px solid var(--line)}
+.pktabs button{background:none;border:1px solid transparent;color:var(--muted);border-radius:7px;padding:5px 10px;cursor:pointer;
+  font-weight:600;font-size:12.5px;white-space:nowrap}
+.pktabs button:hover{color:var(--text)}
+.pktabs button.on{color:var(--text);background:var(--panel2);border-color:var(--line)}
+.pktabs .cnt{font-weight:400;color:var(--muted);font-size:11px;margin-left:4px}
+.pkcols,.pkrow{display:grid;grid-template-columns:30px 1fr 1fr 1fr;align-items:center;gap:6px;padding:0 12px}
+.pkcols{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;padding-top:8px;padding-bottom:6px}
+.pkcols .r,.pkrow .r{text-align:right}
+.pklist{overflow-y:auto;flex:1}
+.pkrow{padding-top:8px;padding-bottom:8px;cursor:pointer;border-bottom:1px solid #1d2229}
+.pkrow:hover{background:var(--panel2)}
+.pkrow.cur{background:rgba(76,141,255,.10)}
+.pkrow .c b{font-size:14px}.pkrow .c span{color:var(--muted);font-size:12px;margin-left:3px}
+.pkrow .r{font-family:var(--mono);font-size:13px}
+.pkrow .v{color:var(--muted)}
+.star{background:none;border:0;color:#5a6270;cursor:pointer;font-size:16px;padding:0;line-height:1}
+.star.on{color:var(--warn)}
+@media (max-width:680px){.overlay#picker{padding:0;align-items:stretch}.overlay .box.pk{height:100%;max-height:none;border-radius:0;width:100%}
+  .pkcols,.pkrow{grid-template-columns:22px minmax(0,1fr) auto auto;gap:12px}.pkrow .r{font-size:12.5px}.pkrow .u{display:none}
+  .pkrow .c span{display:none}.pairbtn{min-width:0;width:100%}}
+.flip{display:flex;justify-content:center;margin:6px 0}
+.flip button{border-radius:50%;width:34px;height:34px;padding:0}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="kmg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2fe39a"/><stop offset="1" stop-color="#1b8fe0"/></linearGradient></defs><rect width="40" height="40" rx="11" fill="url(#kmg)"/><circle cx="20" cy="20" r="12.6" fill="none" stroke="#06231a" stroke-opacity=".28" stroke-width="2.2"/><path d="M15.2 12.5v15M15.2 20.6l8.3-8.1M18.4 17.9l5.8 9.6" fill="none" stroke="#06231a" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="28.6" cy="11.4" r="2.1" fill="#fff" fill-opacity=".85"/></svg></div>
+    <div class="bname"><b>Kash Moni</b> <span>Yobit</span><small>v__VERSION__</small></div>
+  </div>
+  <div class="hright">
+    <div id="conn"><span class="dot" id="conndot"></span><span id="conntext">connecting…</span></div>
+    <select id="profSel" title="Switch API key" style="display:none"></select>
+  </div>
+  <nav id="nav">
+    <button data-tab="trade" class="on"><svg viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M8 15l3.5-4 3 2.5L20 7"/></svg><span>Trade</span></button>
+    <button data-tab="defi"><svg viewBox="0 0 24 24"><path d="M12 3.5c3.2 4.2 6 7.2 6 10.7a6 6 0 0 1-12 0c0-3.5 2.8-6.5 6-10.7z"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5"/></svg><span>DeFi</span></button>
+    <button data-tab="bridge"><svg viewBox="0 0 24 24"><path d="M3 16.5h18"/><path d="M5 16.5V13a7 7 0 0 1 14 0v3.5"/><path d="M9 16.5v-3M15 16.5v-3M12 16.5v-4"/></svg><span>Bridge</span></button>
+    <button data-tab="balances"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg><span>Balances</span></button>
+    <button data-tab="orders"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/></svg><span>Orders</span></button>
+    <button data-tab="history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2.5"/></svg><span>History</span></button>
+    <button data-tab="wallet"><svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="13" rx="2.5"/><path d="M6 6.5l9-3 1 3"/><path d="M16 13h2.5"/></svg><span>Wallet</span></button>
+    <button data-tab="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span></button>
+  </nav>
+</header>
+
+<main>
+<datalist id="pairlist"></datalist>
+<datalist id="coinlist"></datalist>
+
+<!-- TRADE -->
+<section class="tab on" id="tab-trade">
+  <div class="card">
+    <div class="row">
+      <div>
+        <label>Market</label>
+        <button class="pairbtn" id="pairBtn" title="Choose a market"><span id="pairBtnTxt">Choose a pair</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+        <input type="hidden" id="pair">
+      </div>
+      <div class="stats" id="stats" style="margin-left:8px"></div>
+    </div>
+    <div class="chips" id="recent"></div>
+  </div>
+
+  <div class="grid-trade">
+    <div class="card book">
+      <h2>Order book <span class="sp"></span>
+        <label class="live"><input type="checkbox" id="live" checked> live</label></h2>
+      <table><thead><tr><th>Price</th><th class="r">Amount</th><th class="r">Total</th></tr></thead></table>
+      <div class="scroll" id="asks" style="max-height:260px"></div>
+      <div class="spread" id="spread">–</div>
+      <div class="scroll" id="bids" style="max-height:260px"></div>
+    </div>
+
+    <div class="card form">
+      <div class="seg"><button class="b on" id="sideBuy">Buy</button><button class="s" id="sideSell">Sell</button></div>
+      <div class="seg small"><button class="n on" id="modeLimit">Limit order</button><button class="n" id="modeInstant">Instant fill</button></div>
+      <div class="kv"><span>Available</span><b id="avail">–</b></div>
+
+      <div id="limitBox">
+        <div style="margin-top:10px">
+          <div class="labelrow"><label>Price <span id="priceCur" class="muted"></span></label>
+            <button class="lnk" id="priceMode" title="Use the best current price">● live price</button></div>
+          <input class="num" id="rate" inputmode="decimal" placeholder="0.00000000"></div>
+        <div style="margin-top:10px"><label>Amount <span id="amtCur" class="muted"></span></label>
+          <input class="num" id="amount" inputmode="decimal" placeholder="0.00000000"></div>
+        <div class="pct">
+          <button class="btn sm" data-pct="25">25%</button><button class="btn sm" data-pct="50">50%</button>
+          <button class="btn sm" data-pct="75">75%</button><button class="btn sm" data-pct="100">100%</button>
+        </div>
+        <div class="kv"><span>Total</span><b id="total">–</b></div>
+        <div class="kv"><span>Fee (pair)</span><b id="fee">–</b></div>
+        <div class="kv"><span>Min amount</span><b id="minamt">–</b></div>
+        <button class="btn buy wide" id="placeBtn">Buy</button>
+        <div class="note">Price follows the best market price until you type your own (tap “live price” to go back).</div>
+      </div>
+
+      <div id="instantBox" style="display:none">
+        <div style="margin-top:10px"><label id="ispendLbl">Spend</label>
+          <input class="num" id="ispend" inputmode="decimal" placeholder="0.00000000"></div>
+        <div class="pct">
+          <button class="btn sm" data-ipct="25">25%</button><button class="btn sm" data-ipct="50">50%</button>
+          <button class="btn sm" data-ipct="75">75%</button><button class="btn sm" data-ipct="100">Max</button>
+        </div>
+        <div class="row" style="margin-top:4px">
+          <div class="field" style="min-width:110px"><label>Max price move %</label>
+            <input class="num" id="islip" inputmode="decimal" value="3"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="iauto" checked> Cancel anything left unfilled</label>
+        <div id="iprev" class="note" style="margin:6px 0 0"></div>
+        <button class="btn buy wide" id="instantBtn">Buy instantly</button>
+        <div class="note">Takes the cheapest orders one after another in a single order, so you get filled at once
+          instead of leaving an order waiting. The matching orders are highlighted in the book.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>My open orders <span class="sp"></span><button class="btn sm ghost" id="refreshMine">↻</button></h2>
+      <div id="mine" class="scroll"><div class="empty">Load a pair</div></div>
+      <h2 style="margin-top:16px">Market trades</h2>
+      <div id="mtrades" class="scroll" style="max-height:260px"><div class="empty">–</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- DEFI -->
+<section class="tab" id="tab-defi">
+  <div class="grid-2">
+    <div class="card">
+      <h2>DeFi pools <span class="sp"></span><button class="btn sm" id="defiRefresh">Refresh</button></h2>
+      <div class="row" style="margin-bottom:10px"><div class="field" style="max-width:260px">
+        <input id="defiFilter" placeholder="Search pools… e.g. btc"></div></div>
+      <div id="defiTable" class="scroll" style="max-height:620px"><div class="empty">Loading…</div></div>
+    </div>
+    <div class="swapcol"><div class="card" id="defiSwap"></div></div>
+  </div>
+</section>
+
+<!-- BRIDGE -->
+<section class="tab" id="tab-bridge">
+  <div class="grid-2">
+    <div class="card">
+      <h2>Bridge <span class="sp"></span><button class="btn sm" id="bridgeRefresh">Refresh</button></h2>
+      <div class="note" style="margin:0 0 12px">Move a coin between networks or wrapped versions (for example USDT ERC20 → TRC20)
+        using YoBit's bridge pools.</div>
+      <div id="bridgeCards" class="bridgecards"><div class="empty">Loading…</div></div>
+    </div>
+    <div class="swapcol"><div class="card" id="bridgeSwap"></div></div>
+  </div>
+</section>
+
+<!-- BALANCES -->
+<section class="tab" id="tab-balances">
+  <div class="card">
+    <h2>Balances <span class="sp"></span>
+      <label class="live"><input type="checkbox" id="hideZero" checked> hide zero</label>
+      <button class="btn sm" id="refreshBal">Refresh</button></h2>
+    <div class="row" style="margin-bottom:10px"><div class="field" style="max-width:240px">
+      <input id="balFilter" placeholder="Filter coin…"></div></div>
+    <div id="balTable"><div class="empty">Press Refresh</div></div>
+    <div class="note" id="keyRights"></div>
+  </div>
+</section>
+
+<!-- ORDERS -->
+<section class="tab" id="tab-orders">
+  <div class="card">
+    <h2>Open orders</h2>
+    <div class="row">
+      <div class="field" style="max-width:260px"><label>Pair (leave empty to try all)</label>
+        <input id="ordPair" list="pairlist" placeholder="e.g. btc_usdt" spellcheck="false"></div>
+      <button class="btn primary" id="loadOrders">Load</button>
+      <button class="btn" id="scanRecent" title="Check every pair you used recently">Check recent pairs</button>
+    </div>
+    <div id="ordTable" style="margin-top:12px"><div class="empty">–</div></div>
+  </div>
+  <div class="card">
+    <h2>Look up an order</h2>
+    <div class="row">
+      <div class="field" style="max-width:260px"><label>Order ID</label><input class="num" id="oid"></div>
+      <button class="btn" id="lookup">Look up</button>
+    </div>
+    <div id="oinfo" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<!-- HISTORY -->
+<section class="tab" id="tab-history">
+  <div class="card">
+    <h2>My trade history</h2>
+    <div class="row">
+      <div class="field" style="max-width:260px"><label>Pair (leave empty for all)</label>
+        <input id="histPair" list="pairlist" placeholder="e.g. btc_usdt" spellcheck="false"></div>
+      <div class="field" style="max-width:120px"><label>How many</label>
+        <select id="histCount"><option>50</option><option selected>100</option><option>500</option><option>1000</option></select></div>
+      <button class="btn primary" id="loadHist">Load</button>
+    </div>
+    <div class="note">YoBit only returns about the last week of history.</div>
+    <div id="histTable" style="margin-top:12px"><div class="empty">–</div></div>
+  </div>
+</section>
+
+<!-- WALLET -->
+<section class="tab" id="tab-wallet">
+  <div class="card">
+    <h2>Deposit</h2>
+    <div class="row">
+      <div class="field" style="max-width:220px"><label>Coin</label>
+        <input id="depCoin" list="coinlist" placeholder="Pick or type, e.g. BTC" spellcheck="false" autocomplete="off"></div>
+      <label class="check" style="margin-bottom:9px"><input type="checkbox" id="depNew"> new address</label>
+      <button class="btn primary" id="getDep">Get address</button>
+    </div>
+    <div id="depOut"></div>
+    <div class="note">Needs the <b>deposits</b> permission on your API key.</div>
+  </div>
+  <div class="card" id="wdCard">
+    <h2>Withdraw</h2>
+    <div id="wdOff" class="warnbox">Withdrawals are switched off. You can turn them on in Settings, but it's safest to
+      leave them off and keep the <b>withdrawals</b> permission disabled on your API key.</div>
+    <div id="wdOn" style="display:none">
+      <div class="row">
+        <div class="field" style="max-width:200px"><label>Coin</label>
+          <input id="wdCoin" list="coinlist" placeholder="e.g. BTC" spellcheck="false" autocomplete="off"></div>
+        <div class="field" style="max-width:220px"><label>Amount <span class="muted" id="wdAvail"></span></label>
+          <input class="num" id="wdAmt" inputmode="decimal"></div>
+      </div>
+      <div style="margin-top:10px"><label>Destination address</label>
+        <div class="inline"><input class="num" id="wdAddr" spellcheck="false" autocomplete="off">
+          <button class="btn" id="scanAddr" title="Scan a QR code">⌗ Scan</button></div></div>
+      <div style="margin-top:10px"><label>Type or paste the address again</label>
+        <input class="num" id="wdAddr2" spellcheck="false" autocomplete="off"></div>
+      <button class="btn sell" id="wdBtn" style="margin-top:12px">Withdraw…</button>
+      <div class="note">Double-check the network and address. Crypto withdrawals can't be reversed.</div>
+    </div>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="tab" id="tab-settings">
+  <div class="card">
+    <h2>Connection</h2>
+    <div class="row">
+      <div class="field" style="max-width:280px"><label>YoBit domain</label>
+        <select id="base"></select></div>
+      <div class="field" style="max-width:280px;display:none" id="customWrap"><label>Custom domain</label>
+        <input id="customBase" placeholder="https://…"></div>
+      <button class="btn" id="saveBase">Save</button>
+      <button class="btn" id="testConn">Test connection</button>
+    </div>
+    <div class="note">If one domain is blocked on your network, switch to the other.</div>
+  </div>
+  <div class="card">
+    <h2>API keys</h2>
+    <div id="profList"><div class="empty">No keys saved yet</div></div>
+    <h2 style="margin-top:18px">Add a key / update a key</h2>
+    <div class="row">
+      <div class="field" style="max-width:220px"><label>Name</label><input id="profName" maxlength="40" placeholder="e.g. Main" autocomplete="off"></div>
+      <div class="field"><label>API key</label><input class="num" id="apiKey" autocomplete="off" spellcheck="false" placeholder="leave empty to keep current"></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div class="field"><label>API secret</label><input class="num" id="apiSecret" type="password" autocomplete="off" spellcheck="false" placeholder="leave empty to keep current"></div>
+    </div>
+    <label class="check"><input type="checkbox" id="saveSecret"> Remember secrets on this computer
+      <span class="muted">(otherwise you re-enter them each time you start the app)</span></label>
+    <div class="row">
+      <button class="btn primary" id="saveKeys">Save key</button>
+      <button class="btn ghost" id="newKeyForm">+ New key</button>
+    </div>
+    <div class="note">Using a name that already exists updates that key; a new name adds another key. Each key keeps its own
+      nonce counter. Create keys on YoBit under <b>API keys</b> and give each only the rights it needs:
+      <b>info</b> to view, <b>trade</b> to place/cancel orders and swap, <b>deposits</b> for addresses.
+      Leave <b>withdrawals</b> off unless you really need it.</div>
+  </div>
+  <div class="card">
+    <h2>Withdrawals</h2>
+    <label class="check"><input type="checkbox" id="wdEnable"> Show the withdraw form in the Wallet tab</label>
+    <div class="note">Your key also needs the <b>withdrawals</b> permission for this to work.</div>
+  </div>
+  <div class="card">
+    <h2>About</h2>
+    <div class="note" id="about" style="margin:0"></div>
+  </div>
+</section>
+</main>
+
+<div class="overlay" id="modal"><div class="box"><h3 id="mTitle"></h3><div id="mBody"></div>
+  <div class="acts"><button class="btn" id="mNo">Cancel</button><button class="btn primary" id="mYes">Confirm</button></div></div></div>
+
+<div class="overlay" id="scanner"><div class="box">
+  <h3>Scan address QR code</h3>
+  <video id="scanVideo" playsinline muted></video>
+  <div class="note" id="scanMsg">Point the camera at the QR code.</div>
+  <div class="acts" style="justify-content:space-between">
+    <label class="btn" style="margin:0;color:var(--text);font-size:14px">From image…
+      <input type="file" id="scanFile" accept="image/*" style="display:none"></label>
+    <button class="btn" id="scanClose">Close</button>
+  </div>
+</div></div>
+<div class="overlay" id="picker"><div class="box pk">
+  <div class="pkhead">
+    <input id="pkSearch" placeholder="Search coin, e.g. doge" autocomplete="off" spellcheck="false">
+    <button class="btn" id="pkClose">✕</button>
+  </div>
+  <div class="pktabs" id="pkTabs"></div>
+  <div class="pkcols"><span></span><span>Coin</span><span class="r">Price</span><span class="r">24h volume</span></div>
+  <div class="pklist" id="pkList"></div>
+</div></div>
+<div id="toasts"></div>
+
+<script src="/lib/qrgen.js"></script>
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const S = { status:null, pairs:{}, pair:"", side:"buy", mode:"limit", funds:{}, fundsAll:{}, book:null,
+  liveTimer:null, priceAuto:true, pools:{}, coins:[] };
+
+// ---------- helpers ----------
+async function call(path, body){
+  let r;
+  try{
+    r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json","X-Desk-Token":TOKEN},
+      body: JSON.stringify(body||{})});
+  }catch(e){ throw new Error("The Kash Moni Yobit program isn't running. Start it again and reload."); }
+  let j; try{ j = await r.json(); }catch(e){ throw new Error("Bad reply from local server"); }
+  if(!j.ok) throw new Error(j.error || "Error");
+  return j.data;
+}
+const pub = (method, pairs, limit) => call("/api/public", {method, pairs, limit});
+const priv = (method, params) => call("/api/private", {method, params});
+
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function num(x){ const n = Number(x); return isFinite(n) ? n : 0; }
+function fmt(x, dp){
+  if(x===undefined||x===null||x==="") return "–";
+  const n = Number(x); if(!isFinite(n)) return esc(x);
+  dp = dp==null ? 8 : dp;
+  let s = n.toFixed(dp);
+  if(s.indexOf(".")>=0) s = s.replace(/0+$/,"").replace(/\.$/,"");
+  return s;
+}
+function fmtVol(x){ const n=num(x); if(n>=1e6) return (n/1e6).toFixed(2)+"M"; if(n>=1e3) return (n/1e3).toFixed(2)+"K"; return fmt(n,4); }
+function floorTo(n, dp){ const f = Math.pow(10, dp); return Math.floor(n*f + 1e-9)/f; }
+function ts(t){ if(!t) return "–"; const d = new Date(Number(t)*1000);
+  const p = (v)=>String(v).padStart(2,"0");
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds()); }
+function toast(msg, kind){
+  const el = document.createElement("div"); el.className = "toast "+(kind||""); el.textContent = msg;
+  $("toasts").appendChild(el); setTimeout(()=>el.remove(), kind==="err"?8000:5000);
+}
+function confirmBox(title, html, yesLabel, yesClass){
+  return new Promise(res=>{
+    $("mTitle").textContent = title; $("mBody").innerHTML = html;
+    const y = $("mYes"); y.textContent = yesLabel||"Confirm"; y.className = "btn "+(yesClass||"primary");
+    $("modal").classList.add("on");
+    const done = (v)=>{ $("modal").classList.remove("on"); y.onclick=null; $("mNo").onclick=null; res(v); };
+    y.onclick = ()=>done(true); $("mNo").onclick = ()=>done(false);
+  });
+}
+function store(k, v){ try{ localStorage.setItem("yd_"+k, v); }catch(e){} }
+function load(k){ try{ return localStorage.getItem("yd_"+k); }catch(e){ return null; } }
+function splitPair(p){ const i = p.indexOf("_"); return [p.slice(0,i), p.slice(i+1)]; }
+function setConn(ok, text){ $("conndot").className = "dot "+(ok===true?"ok":ok===false?"bad":""); $("conntext").textContent = text; }
+function kv(k, v, cls){ return "<div class='kv'><span>"+k+"</span><b"+(cls?" class='"+cls+"'":"")+">"+v+"</b></div>"; }
+const NET_RE = /erc20|trc20|bep20|bsc/i;
+function coinLabel(c, algo){
+  const up = String(c).toUpperCase();
+  const net = algo && NET_RE.test(algo) ? algo.toUpperCase() : "";
+  const name = net && up.length > net.length && up.endsWith(net) ? up.slice(0, -net.length) : up;
+  return esc(name) + (net ? "<span class='netb'>"+esc(net)+"</span>" : "");
+}
+
+// ---------- tabs ----------
+document.querySelectorAll("#nav button").forEach(b=>b.addEventListener("click", ()=>showTab(b.dataset.tab)));
+function showTab(name){
+  document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on", b.dataset.tab===name));
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on", t.id==="tab-"+name));
+  store("tab", name);
+  const keyed = S.status && S.status.key_set;
+  if(name==="balances" && keyed) loadBalances();
+  if((name==="defi"||name==="bridge"||name==="wallet") && keyed) loadBalances(true);
+  if(name==="defi"||name==="bridge") loadPools();
+  if(name==="orders" && !$("ordPair").value && S.pair) $("ordPair").value = S.pair;
+  if(name==="history" && !$("histPair").value && S.pair) $("histPair").value = S.pair;
+}
+
+// ---------- status / settings ----------
+async function refreshStatus(){
+  S.status = await call("/api/status");
+  const st = S.status;
+  const sel = $("base"); sel.innerHTML = "";
+  st.known_bases.concat(["custom"]).forEach(b=>{ const o=document.createElement("option"); o.value=b; o.textContent=b==="custom"?"Custom…":b; sel.appendChild(o); });
+  if(st.known_bases.indexOf(st.base)>=0){ sel.value = st.base; $("customWrap").style.display="none"; }
+  else { sel.value = "custom"; $("customBase").value = st.base; $("customWrap").style.display=""; }
+  $("saveSecret").checked = st.save_secret;
+  renderProfiles();
+  $("wdEnable").checked = st.withdrawals_enabled;
+  $("wdOff").style.display = st.withdrawals_enabled ? "none" : "";
+  $("wdOn").style.display = st.withdrawals_enabled ? "" : "none";
+  $("about").innerHTML = "Settings file: <span style='font-family:var(--mono)'>"+esc(st.config_path)+"</span><br>Domain: "+esc(st.base)+" · last nonce "+esc(st.nonce)+
+    "<br>Includes qrcode-generator (MIT, Kazuhiko Arase) and jsQR (Apache 2.0, Cosmo Wolfe).";
+  renderRecent();
+}
+$("base").addEventListener("change", ()=>{ $("customWrap").style.display = $("base").value==="custom" ? "" : "none"; });
+$("saveBase").onclick = async ()=>{
+  const v = $("base").value==="custom" ? $("customBase").value.trim() : $("base").value;
+  try{ await call("/api/settings", {base:v}); await refreshStatus(); toast("Domain saved: "+v, "ok"); loadPairs(); if(S.pair) refreshMarket(); }
+  catch(e){ toast(e.message, "err"); }
+};
+$("testConn").onclick = async ()=>{
+  try{
+    const t = await pub("ticker", "btc_usdt");
+    let msg = "Market data OK (BTC/USDT last "+fmt(t.btc_usdt && t.btc_usdt.last, 2)+")";
+    if(S.status.key_set){ const i = await priv("getInfo", {}); msg += " · API key OK"; showRights(i.rights); }
+    setConn(true, "connected · "+S.status.base.replace("https://","")); toast(msg, "ok");
+  }catch(e){ setConn(false, "error"); toast(e.message, "err"); }
+};
+function renderProfiles(){
+  const st = S.status, list = st.profiles || [];
+  $("profList").innerHTML = list.length ? "<table><thead><tr><th>Name</th><th>Key</th><th>Secret</th><th></th></tr></thead>"+
+    list.map(p=>{ const on = p.name===st.active;
+      return "<tr"+(on?" class='sel'":"")+"><td class='t'><b>"+esc(p.name)+"</b>"+(on?" <span class='tag' style='color:var(--green)'>in use</span>":"")+"</td>"+
+        "<td>"+esc(p.key_hint)+"</td><td class='t'>"+(p.secret_set?"<span class='up'>set</span>":"<span class='down'>missing</span>")+"</td>"+
+        "<td class='r'>"+(on?"":"<button class='btn sm' data-use='"+esc(p.name)+"'>Use</button> ")+
+        "<button class='btn sm' data-edit='"+esc(p.name)+"'>Edit</button> <button class='btn sm' data-ren='"+esc(p.name)+"'>Rename</button> "+
+        "<button class='btn sm' data-del='"+esc(p.name)+"'>Delete</button></td></tr>"; }).join("")+"</table>"
+    : "<div class='empty'>No keys saved yet. Market data works without one.</div>";
+  $("profList").querySelectorAll("[data-use]").forEach(b=>b.onclick=()=>switchProfile(b.dataset.use));
+  $("profList").querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{ $("profName").value = b.dataset.edit; $("apiKey").value=""; $("apiSecret").value=""; $("apiSecret").focus(); });
+  $("profList").querySelectorAll("[data-ren]").forEach(b=>b.onclick=async ()=>{
+    const ok = await confirmBox("Rename key", "<label>New name</label><input id='renInput' maxlength='40' value='"+esc(b.dataset.ren)+"'>", "Rename");
+    if(!ok) return;
+    try{ await call("/api/settings", {rename_profile:b.dataset.ren, new_name:$("renInput").value}); await refreshStatus(); toast("Renamed", "ok"); }
+    catch(e){ toast(e.message, "err"); }
+  });
+  $("profList").querySelectorAll("[data-del]").forEach(b=>b.onclick=async ()=>{
+    if(!await confirmBox("Delete key '"+b.dataset.del+"'?", "<p class='muted'>The key and its secret are removed from this computer. It stays valid on YoBit until you delete it there.</p>", "Delete", "sell")) return;
+    try{ const wasActive = b.dataset.del===S.status.active; await call("/api/settings", {delete_profile:b.dataset.del}); await refreshStatus();
+      toast("Key deleted", "ok"); if(wasActive) afterKeyChange(); }
+    catch(e){ toast(e.message, "err"); }
+  });
+  if(!$("profName").value) $("profName").value = st.active || (list.length ? "" : "Main");
+  const sel = $("profSel");
+  sel.style.display = list.length > 1 ? "" : "none";
+  sel.innerHTML = list.map(p=>"<option value='"+esc(p.name)+"'"+(p.name===st.active?" selected":"")+">🔑 "+esc(p.name)+"</option>").join("");
+}
+$("profSel").onchange = ()=>switchProfile($("profSel").value);
+async function switchProfile(name){
+  try{ await call("/api/settings", {switch_profile:name}); await refreshStatus(); toast("Now using key: "+name, "ok"); afterKeyChange(); }
+  catch(e){ toast(e.message, "err"); }
+}
+function afterKeyChange(){
+  S.funds = {}; S.fundsAll = {}; renderBalances(); updateAvail(); $("keyRights").innerHTML = "";
+  $("depOut").innerHTML = "";
+  if(S.status.key_set){ loadBalances(true); if(S.pair) loadMine(); }
+  else $("mine").innerHTML = "<div class='empty'>Add API key in Settings</div>";
+}
+$("newKeyForm").onclick = ()=>{ $("profName").value = ""; $("apiKey").value = ""; $("apiSecret").value = ""; $("profName").focus(); };
+$("saveKeys").onclick = async ()=>{
+  const name = $("profName").value.trim(), key = $("apiKey").value.trim(), secret = $("apiSecret").value.trim();
+  if(!name){ toast("Give the key a name", "err"); return; }
+  const existing = (S.status.profiles||[]).some(p=>p.name===name);
+  if(!existing && (!key || !secret)){ toast("A new key needs both the API key and the secret", "err"); return; }
+  try{
+    const changedActive = name!==S.status.active || !!key;
+    await call("/api/settings", {profile_name:name, key, secret, save_secret:$("saveSecret").checked});
+    $("apiKey").value = ""; $("apiSecret").value = "";
+    await refreshStatus(); toast(existing ? "Key '"+name+"' updated" : "Key '"+name+"' added and in use", "ok");
+    if(changedActive || secret) afterKeyChange();
+  }catch(e){ toast(e.message, "err"); }
+};
+$("saveSecret").onchange = async ()=>{ try{ await call("/api/settings", {save_secret:$("saveSecret").checked}); await refreshStatus(); }catch(e){ toast(e.message,"err"); } };
+$("wdEnable").onchange = async ()=>{
+  try{ await call("/api/settings", {withdrawals_enabled:$("wdEnable").checked}); await refreshStatus(); }catch(e){ toast(e.message,"err"); }
+};
+
+// ---------- pairs & coins ----------
+async function loadPairs(){
+  try{
+    S.pairs = await call("/api/pairs");
+    const dl = $("pairlist"); dl.innerHTML = "";
+    const names = Object.keys(S.pairs).sort();
+    const frag = document.createDocumentFragment();
+    names.forEach(n=>{ const o=document.createElement("option"); o.value=n; o.label=prettyPair(n); frag.appendChild(o); });
+    dl.appendChild(frag);
+    buildCoinList();
+    setConn(true, "connected · "+S.status.base.replace("https://","")+" · "+names.length+" pairs");
+    if(S.pair) updatePairMeta();
+  }catch(e){ setConn(false, "offline"); toast(e.message, "err"); }
+}
+function buildCoinList(){
+  const set = new Set();
+  Object.keys(S.pairs).forEach(p=>splitPair(p).forEach(c=>set.add(c)));
+  Object.keys(S.pools).forEach(p=>splitPair(p).forEach(c=>set.add(c)));
+  Object.keys(S.fundsAll).forEach(c=>set.add(c));
+  const held = (c)=>num(S.fundsAll[c])>0 || num(S.funds[c])>0;
+  S.coins = Array.from(set).sort((a,b)=> (held(b)-held(a)) || a.localeCompare(b));
+  const dl = $("coinlist"); dl.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  S.coins.forEach(c=>{ const o=document.createElement("option"); o.value=c.toUpperCase();
+    if(held(c)) o.label = "balance "+fmt(S.funds[c]||0); frag.appendChild(o); });
+  dl.appendChild(frag);
+}
+function renderRecent(){
+  const rp = (S.status && S.status.recent_pairs) || [];
+  $("recent").innerHTML = rp.slice(0,10).map(p=>"<span class='chip' data-p='"+esc(p)+"'>"+esc(prettyPair(p))+"</span>").join("");
+  $("recent").querySelectorAll(".chip").forEach(c=>c.onclick=()=>{ $("pair").value=c.dataset.p; selectPair(); });
+}
+
+// ---------- trade tab ----------
+// ---------- market picker ----------
+const QUOTE_ORDER = ["usdt","btc","eth","doge","usd","rur","usdttrc20","usdtbep20","usdc","yo","waves"];
+S.tick = {}; S.pk = {tab:null, loading:false};
+function prettyPair(p){ const [b,q] = splitPair(p); return b.toUpperCase()+" / "+q.toUpperCase(); }
+function favs(){ try{ return JSON.parse(load("favs")||"[]"); }catch(e){ return []; } }
+function toggleFav(p){ const f = favs(), i = f.indexOf(p); if(i>=0) f.splice(i,1); else f.push(p); store("favs", JSON.stringify(f)); }
+function quoteMarkets(){
+  const cnt = {};
+  Object.keys(S.pairs).forEach(p=>{ const q = splitPair(p)[1]; cnt[q] = (cnt[q]||0)+1; });
+  const qs = Object.keys(cnt);
+  qs.sort((a,b)=>{ const ia = QUOTE_ORDER.indexOf(a), ib = QUOTE_ORDER.indexOf(b);
+    if(ia>=0 || ib>=0) return (ia<0?99:ia)-(ib<0?99:ib); return cnt[b]-cnt[a]; });
+  return qs.map(q=>({q, n:cnt[q]}));
+}
+function openPicker(){
+  if(!Object.keys(S.pairs).length){ toast("Still loading the list of pairs…"); return; }
+  $("picker").classList.add("on"); $("pkSearch").value = "";
+  if(!S.pk.tab) S.pk.tab = favs().length ? "fav" : (S.pair ? splitPair(S.pair)[1] : "usdt");
+  renderPkTabs(); renderPkList();
+  if(window.innerWidth > 680) setTimeout(()=>$("pkSearch").focus(), 30);
+}
+function closePicker(){ $("picker").classList.remove("on"); }
+$("pairBtn").onclick = openPicker; $("pkClose").onclick = closePicker;
+$("picker").addEventListener("click", e=>{ if(e.target.id==="picker") closePicker(); });
+document.addEventListener("keydown", e=>{ if(e.key==="Escape" && $("picker").classList.contains("on")) closePicker(); });
+function renderPkTabs(){
+  const tabs = [{q:"fav", label:"★ Favorites", n:favs().length}].concat(quoteMarkets().map(m=>({q:m.q, label:m.q.toUpperCase(), n:m.n})));
+  $("pkTabs").innerHTML = tabs.map(t=>"<button data-q='"+esc(t.q)+"' class='"+(S.pk.tab===t.q?"on":"")+"'>"+esc(t.label)+"<span class='cnt'>"+t.n+"</span></button>").join("");
+  $("pkTabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{ S.pk.tab = b.dataset.q; $("pkSearch").value=""; renderPkTabs(); renderPkList(); });
+  const on = $("pkTabs").querySelector("button.on"); if(on) on.scrollIntoView({block:"nearest", inline:"nearest"});
+}
+function pkPairs(){
+  const term = $("pkSearch").value.trim().toLowerCase().replace(/[\s/_-]+/g,"_");
+  let list;
+  if(term){
+    list = Object.keys(S.pairs).filter(p=>{ const [b,q] = splitPair(p);
+      return b.indexOf(term)===0 || p===term || (term.indexOf("_")>0 && p.indexOf(term)===0) || (term.length>=3 && b.indexOf(term)>=0); });
+  } else if(S.pk.tab==="fav") list = favs().filter(p=>S.pairs[p]);
+  else list = Object.keys(S.pairs).filter(p=>splitPair(p)[1]===S.pk.tab);
+  const vol = (p)=> S.tick[p] ? num(S.tick[p].vol) : -1;
+  return list.sort((a,b)=> vol(b)-vol(a) || a.localeCompare(b));
+}
+function renderPkList(noLoad){
+  const list = pkPairs(), f = favs();
+  const term = $("pkSearch").value.trim();
+  if(!list.length){
+    $("pkList").innerHTML = "<div class='empty'>"+(term ? "No coin matches “"+esc(term)+"”" : S.pk.tab==="fav" ? "No favourites yet — tap ☆ next to a coin to add it" : "No pairs")+"</div>"; return;
+  }
+  const shown = list.slice(0, 400);
+  $("pkList").innerHTML = shown.map(p=>{ const [b,q] = splitPair(p), t = S.tick[p];
+    return "<div class='pkrow"+(p===S.pair?" cur":"")+"' data-p='"+esc(p)+"'>"+
+      "<button class='star"+(f.indexOf(p)>=0?" on":"")+"' data-star='"+esc(p)+"' title='Favourite'>"+(f.indexOf(p)>=0?"★":"☆")+"</button>"+
+      "<div class='c'><b>"+esc(b.toUpperCase())+"</b><span>/ "+esc(q.toUpperCase())+"</span></div>"+
+      "<div class='r'>"+(t?fmt(t.last):"<span class='muted'>…</span>")+"</div>"+
+      "<div class='r v'>"+(t?fmtVol(t.vol)+"<span class='u'> "+esc(q.toUpperCase())+"</span>":"")+"</div></div>"; }).join("") +
+    (list.length>shown.length ? "<div class='empty'>"+(list.length-shown.length)+" more — type to search</div>" : "");
+  $("pkList").querySelectorAll(".pkrow").forEach(r=>r.onclick=(e)=>{
+    if(e.target.dataset.star){ e.stopPropagation(); toggleFav(e.target.dataset.star); renderPkTabs(); renderPkList(); return; }
+    closePicker(); $("pair").value = r.dataset.p; selectPair();
+  });
+  if(!noLoad) loadTickers(shown);
+}
+let pkRender = null;
+async function loadTickers(pairs){
+  const now = Date.now();
+  const need = pairs.filter(p=>!S.tick[p] || now - S.tick[p].at > 60000);
+  if(!need.length || S.pk.loading) return;
+  S.pk.loading = true;
+  try{
+    for(let i=0;i<need.length;i+=40){
+      if(!$("picker").classList.contains("on")) break;
+      const chunk = need.slice(i, i+40);
+      try{
+        const r = await pub("ticker", chunk.join("-"));
+        Object.keys(r||{}).forEach(p=>{ S.tick[p] = {last:r[p].last, vol:r[p].vol, at:Date.now()}; });
+        chunk.forEach(p=>{ if(!S.tick[p]) S.tick[p] = {last:null, vol:0, at:Date.now()}; });
+      }catch(e){ break; }
+      clearTimeout(pkRender); pkRender = setTimeout(()=>{ const st = $("pkList").scrollTop; renderPkList(true); $("pkList").scrollTop = st; }, 120);
+    }
+  } finally { S.pk.loading = false; }
+  // pairs the user scrolled to or searched for while we were loading
+  if($("picker").classList.contains("on") && pkPairs().slice(0,400).some(p=>!S.tick[p])) loadTickers(pkPairs().slice(0,400));
+}
+$("pkSearch").addEventListener("input", ()=>renderPkList());
+$("pkSearch").addEventListener("keydown", e=>{ if(e.key==="Enter"){ const r = $("pkList").querySelector(".pkrow"); if(r) r.click(); } });
+async function selectPair(){
+  const p = $("pair").value.trim().toLowerCase().replace("/","_").replace("-","_");
+  if(!/^[a-z0-9]+_[a-z0-9]+$/.test(p)){ toast("Pair should look like btc_usdt", "err"); return; }
+  if(Object.keys(S.pairs).length && !S.pairs[p]){ toast("YoBit has no pair "+p, "err"); return; }
+  S.pair = p; $("pair").value = p; store("pair", p);
+  const [pb,pq] = splitPair(p); $("pairBtnTxt").innerHTML = esc(pb.toUpperCase())+" <span class='q'>/ "+esc(pq.toUpperCase())+"</span>";
+  $("rate").value = ""; $("amount").value = ""; $("ispend").value = ""; S.book = null; setPriceAuto(true);
+  updatePairMeta();
+  call("/api/recent", {pair:p}).then(rp=>{ S.status.recent_pairs = rp; renderRecent(); }).catch(()=>{});
+  await refreshMarket();
+  if(S.status.key_set){ loadBalances(true); loadMine(); }
+  startLive();
+}
+function updatePairMeta(){
+  if(!S.pair) return;
+  const [b,q] = splitPair(S.pair), m = S.pairs[S.pair] || {};
+  $("priceCur").textContent = "("+q.toUpperCase()+")"; $("amtCur").textContent = "("+b.toUpperCase()+")";
+  $("fee").textContent = m.fee!=null ? fmt(m.fee,4)+"%" : "–";
+  $("minamt").textContent = m.min_amount!=null ? fmt(m.min_amount)+" "+b.toUpperCase() : "–";
+  updateAvail(); calcTotal(); updateInstant();
+}
+async function refreshMarket(){
+  if(!S.pair) return;
+  const p = S.pair;
+  try{
+    const depthLimit = S.mode==="instant" ? 2000 : 150;
+    const [t, d, tr] = await Promise.all([pub("ticker", p), pub("depth", p, depthLimit), pub("trades", p, 40)]);
+    if(p!==S.pair) return;
+    renderTicker(t[p]); renderBook(d[p]); renderTrades(tr[p]);
+  }catch(e){ toast(e.message, "err"); }
+}
+function renderTicker(t){
+  if(!t){ $("stats").innerHTML = "<span class='muted'>no data</span>"; return; }
+  const q = splitPair(S.pair)[1].toUpperCase(), b = splitPair(S.pair)[0].toUpperCase();
+  $("stats").innerHTML =
+    "<div><small>Last</small><span class='big'>"+fmt(t.last)+"</span></div>"+
+    "<div><small>Bid / Ask</small><span class='up'>"+fmt(t.buy)+"</span> / <span class='down'>"+fmt(t.sell)+"</span></div>"+
+    "<div><small>24h high / low</small>"+fmt(t.high)+" / "+fmt(t.low)+"</div>"+
+    "<div><small>24h vol</small>"+fmtVol(t.vol)+" "+q+" · "+fmtVol(t.vol_cur)+" "+b+"</div>"+
+    "<div><small>Updated</small>"+ts(t.updated).slice(11)+"</div>";
+  document.title = fmt(t.last)+" "+S.pair+" · Kash Moni Yobit";
+}
+function renderBook(d){
+  S.book = d || {asks:[],bids:[]};
+  const asks = (S.book.asks||[]).slice(0,25), bids = (S.book.bids||[]).slice(0,25);
+  const maxT = Math.max(1e-18, ...asks.concat(bids).map(r=>num(r[0])*num(r[1])));
+  const row = (r, cls, i)=>{ const tot = num(r[0])*num(r[1]); const w = Math.min(100, tot/maxT*100);
+    return "<tr class='click "+cls+"' data-i='"+i+"' data-p='"+esc(r[0])+"'><td><span>"+fmt(r[0])+"</span></td><td class='r'><span>"+fmt(r[1])+"</span></td><td class='r'><span>"+fmt(tot,6)+"</span><div class='bar' style='width:"+w.toFixed(1)+"%'></div></td></tr>"; };
+  $("asks").innerHTML = asks.length ? "<table>"+asks.map((r,i)=>row(r,"ask",i)).reverse().join("")+"</table>" : "<div class='empty'>no sell orders</div>";
+  $("bids").innerHTML = bids.length ? "<table>"+bids.map((r,i)=>row(r,"bid",i)).join("")+"</table>" : "<div class='empty'>no buy orders</div>";
+  const a = $("asks"); a.scrollTop = a.scrollHeight;
+  if(asks.length && bids.length){
+    const sp = num(asks[0][0]) - num(bids[0][0]), pc = sp/num(asks[0][0])*100;
+    $("spread").textContent = "spread "+fmt(sp)+" ("+pc.toFixed(2)+"%)";
+  } else $("spread").textContent = "–";
+  document.querySelectorAll(".book tr.click").forEach(tr=>tr.onclick=()=>{
+    setPriceAuto(false); $("rate").value = tr.dataset.p; calcTotal();
+    if(S.mode!=="limit") setMode("limit");
+  });
+  if(S.priceAuto) fillLivePrice();
+  updateInstant();
+}
+function renderTrades(list){
+  list = list || [];
+  if(!list.length){ $("mtrades").innerHTML = "<div class='empty'>no recent trades</div>"; return; }
+  $("mtrades").innerHTML = "<table><thead><tr><th>Price</th><th class='r'>Amount</th><th class='r'>Time</th></tr></thead>"+
+    list.map(t=>"<tr><td class='"+(t.type==="bid"?"up":"down")+"'>"+fmt(t.price)+"</td><td class='r'>"+fmt(t.amount)+"</td><td class='r muted'>"+ts(t.timestamp).slice(11)+"</td></tr>").join("")+"</table>";
+}
+function startLive(){
+  if(S.liveTimer) clearInterval(S.liveTimer);
+  S.liveTimer = setInterval(()=>{
+    if($("live").checked && S.pair && document.visibilityState==="visible" && $("tab-trade").classList.contains("on") && !$("modal").classList.contains("on")) refreshMarket();
+  }, 5000);
+}
+// live price
+function bestPrice(side){
+  if(!S.book) return null;
+  const lvl = side==="buy" ? (S.book.asks||[])[0] : (S.book.bids||[])[0];
+  return lvl ? lvl[0] : null;
+}
+function fillLivePrice(){
+  const p = bestPrice(S.side); if(p==null) return;
+  $("rate").value = fmt(p); calcTotal();
+}
+function setPriceAuto(on){
+  S.priceAuto = on;
+  const b = $("priceMode"); b.textContent = on ? "● live price" : "↺ use live price"; b.classList.toggle("on", on);
+  if(on) fillLivePrice();
+}
+$("priceMode").onclick = ()=>setPriceAuto(true);
+$("rate").addEventListener("input", ()=>{ if(S.priceAuto) setPriceAuto(false); calcTotal(); });
+$("amount").addEventListener("input", calcTotal);
+// side & mode
+function setSide(s){
+  S.side = s; $("sideBuy").classList.toggle("on", s==="buy"); $("sideSell").classList.toggle("on", s==="sell");
+  const cls = "btn wide "+(s==="buy"?"buy":"sell");
+  $("placeBtn").className = cls; $("instantBtn").className = cls;
+  $("ispend").value = "";
+  setPriceAuto(true); updateAvail(); updateInstant();
+}
+$("sideBuy").onclick = ()=>setSide("buy"); $("sideSell").onclick = ()=>setSide("sell");
+function setMode(m){
+  S.mode = m; store("mode", m);
+  $("modeLimit").classList.toggle("on", m==="limit"); $("modeInstant").classList.toggle("on", m==="instant");
+  $("limitBox").style.display = m==="limit" ? "" : "none";
+  $("instantBox").style.display = m==="instant" ? "" : "none";
+  if(m==="instant") refreshMarket(); else clearHighlight();
+  updateInstant();
+}
+$("modeLimit").onclick = ()=>setMode("limit"); $("modeInstant").onclick = ()=>setMode("instant");
+function updateAvail(){
+  if(!S.pair){ $("avail").textContent="–"; return; }
+  const [b,q] = splitPair(S.pair), cur = S.side==="buy" ? q : b;
+  $("avail").textContent = (S.status && S.status.key_set) ? fmt(S.funds[cur]||0)+" "+cur.toUpperCase() : "add API key";
+  const verb = S.side==="buy"?"Buy ":"Sell ";
+  $("placeBtn").textContent = verb + b.toUpperCase();
+  $("instantBtn").textContent = verb + b.toUpperCase() + " instantly";
+  $("ispendLbl").textContent = S.side==="buy" ? "Spend ("+q.toUpperCase()+")" : "Sell ("+b.toUpperCase()+")";
+}
+function calcTotal(){
+  const r = num($("rate").value), a = num($("amount").value);
+  const q = S.pair ? splitPair(S.pair)[1].toUpperCase() : "";
+  $("total").textContent = (r>0 && a>0) ? fmt(r*a)+" "+q : "–";
+}
+document.querySelectorAll("[data-pct]").forEach(btn=>btn.onclick=()=>{
+  if(!S.pair) return;
+  const pct = Number(btn.dataset.pct)/100, [b,q] = splitPair(S.pair);
+  if(S.side==="buy"){
+    const r = num($("rate").value); if(!(r>0)){ toast("Enter a price first", "err"); return; }
+    $("amount").value = fmt(floorTo(num(S.funds[q])*pct/r, 8));
+  } else $("amount").value = fmt(floorTo(num(S.funds[b])*pct, 8));
+  calcTotal();
+});
+$("placeBtn").onclick = async ()=>{
+  if(!S.pair){ toast("Load a pair first", "err"); return; }
+  if(!S.status.key_set){ toast("Add your API key in Settings", "err"); return; }
+  const rate = $("rate").value.trim(), amount = $("amount").value.trim();
+  if(!(num(rate)>0) || !(num(amount)>0)){ toast("Enter price and amount", "err"); return; }
+  const [b,q] = splitPair(S.pair), m = S.pairs[S.pair]||{};
+  if(m.min_amount && num(amount) < num(m.min_amount)){ toast("Amount is below the minimum "+fmt(m.min_amount)+" "+b.toUpperCase(), "err"); return; }
+  let warn = "";
+  const ask = num(bestPrice("buy")), bid = num(bestPrice("sell"));
+  if(S.side==="buy" && ask && num(rate) > ask*1.05) warn = "Your price is more than 5% above the lowest ask ("+fmt(ask)+").";
+  if(S.side==="sell" && bid && num(rate) < bid*0.95) warn = "Your price is more than 5% below the highest bid ("+fmt(bid)+").";
+  const html = kv("Pair", esc(S.pair)) + kv("Side", S.side.toUpperCase(), S.side==="buy"?"up":"down") +
+    kv("Price", esc(rate)+" "+q.toUpperCase()) + kv("Amount", esc(amount)+" "+b.toUpperCase()) +
+    kv("Total", fmt(num(rate)*num(amount))+" "+q.toUpperCase()) +
+    (warn ? "<div class='warnbox' style='margin-top:10px'>"+esc(warn)+"</div>" : "");
+  if(!await confirmBox("Place order?", html, S.side==="buy"?"Place buy":"Place sell", S.side==="buy"?"buy":"sell")) return;
+  const btn = $("placeBtn"); btn.disabled = true;
+  try{
+    const r = await priv("Trade", {pair:S.pair, type:S.side, rate, amount});
+    toast("Order placed · filled "+fmt(r.received)+", waiting "+fmt(r.remains), "ok");
+    if(r.funds){ S.funds = r.funds; updateAvail(); }
+    $("amount").value = ""; calcTotal();
+    loadMine(); refreshMarket();
+  }catch(e){ toast(e.message, "err"); }
+  finally{ btn.disabled = false; }
+};
+
+// ---------- instant fill (sweep the book in one order) ----------
+function planSweep(side, budget, book, slipPct, feePct){
+  const lv = side==="buy" ? (book.asks||[]) : (book.bids||[]);
+  if(!lv.length || !(budget>0)) return null;
+  const f = Math.max(0, feePct)/100, p0 = num(lv[0][0]);
+  const limit = side==="buy" ? p0*(1+slipPct/100) : p0*(1-slipPct/100);
+  let cum = 0, best = null, bookShort = true;
+  for(let i=0;i<lv.length;i++){
+    const p = num(lv[i][0]);
+    if(side==="buy" ? p>limit : p<limit){ break; }
+    cum += num(lv[i][1]);
+    if(side==="buy"){
+      const afford = budget/(p*(1+f));            // amount the balance covers at this price
+      const amt = floorTo(Math.min(cum, afford), 8);
+      if(!best || amt > best.amount) best = {amount:amt, price:lv[i][0], idx:i};
+      if(afford <= cum){ bookShort = false; break; }
+    } else {
+      const amt = floorTo(Math.min(cum, budget), 8);
+      best = {amount:amt, price:lv[i][0], idx:i};
+      if(cum >= budget){ bookShort = false; break; }
+    }
+  }
+  if(!best || !(best.amount>0)) return null;
+  // what the order actually fills at, level by level
+  let left = best.amount, value = 0, used = 0;
+  for(let i=0;i<=best.idx && left>1e-12;i++){
+    const take = Math.min(left, num(lv[i][1])); value += take*num(lv[i][0]); left -= take; used++;
+  }
+  const avg = value/best.amount;
+  best.levels = used; best.value = value; best.avg = avg; best.best = p0;
+  best.impact = Math.abs(avg/p0-1)*100;
+  best.receive = side==="buy" ? best.amount*(1-f) : value*(1-f);
+  best.bookShort = bookShort;
+  return best;
+}
+function currentPlan(){
+  if(!S.pair || !S.book) return null;
+  const m = S.pairs[S.pair]||{};
+  return planSweep(S.side, num($("ispend").value), S.book, Math.max(0.1, num($("islip").value)||3), num(m.fee));
+}
+function clearHighlight(){ document.querySelectorAll(".book tr.hl").forEach(t=>t.classList.remove("hl")); }
+function updateInstant(){
+  if(S.mode!=="instant" || !S.pair){ return; }
+  clearHighlight();
+  const [b,q] = splitPair(S.pair), B = b.toUpperCase(), Q = q.toUpperCase();
+  const plan = currentPlan();
+  if(!num($("ispend").value)){ $("iprev").innerHTML = "Enter how much to "+(S.side==="buy"?"spend":"sell")+", or tap Max."; return; }
+  if(!plan){ $("iprev").innerHTML = "<span class='down'>No orders available within the allowed price move.</span>"; return; }
+  const sel = S.side==="buy" ? "#asks tr" : "#bids tr";
+  document.querySelectorAll(sel).forEach(tr=>{ if(Number(tr.dataset.i) <= plan.idx) tr.classList.add("hl"); });
+  const m = S.pairs[S.pair]||{};
+  let html = kv("Orders combined", plan.levels) + kv("Average price", fmt(plan.avg)+" "+Q) + kv("Worst price", fmt(plan.price)+" "+Q) +
+    kv("Price move", plan.impact.toFixed(2)+"%", plan.impact>1?"warn":"") +
+    (S.side==="buy" ? kv("You pay ≈", fmt(plan.value)+" "+Q) + kv("You get ≈", fmt(plan.receive)+" "+B, "up")
+                    : kv("You sell", fmt(plan.amount)+" "+B) + kv("You get ≈", fmt(plan.receive)+" "+Q, "up"));
+  if(plan.bookShort) html += "<div class='warn' style='margin-top:6px'>Not enough orders within "+esc($("islip").value)+"% — this fills what's there"+
+    (S.side==="sell" ? " ("+fmt(plan.amount)+" of "+fmt($("ispend").value)+" "+B+")." : ".")+" Raise the max price move to go deeper.</div>";
+  if(m.min_amount && plan.amount < num(m.min_amount)) html += "<div class='down' style='margin-top:6px'>Below the pair minimum of "+fmt(m.min_amount)+" "+B+".</div>";
+  $("iprev").innerHTML = html;
+}
+$("ispend").addEventListener("input", updateInstant);
+$("islip").addEventListener("input", ()=>{ store("slip", $("islip").value); updateInstant(); });
+document.querySelectorAll("[data-ipct]").forEach(btn=>btn.onclick=()=>{
+  if(!S.pair) return;
+  const pct = Number(btn.dataset.ipct)/100, [b,q] = splitPair(S.pair);
+  const bal = num(S.funds[S.side==="buy" ? q : b]);
+  if(!(bal>0)){ toast(S.status.key_set ? "No balance available" : "Add your API key in Settings", "err"); return; }
+  $("ispend").value = fmt(floorTo(bal*pct, 8)); updateInstant();
+});
+$("instantBtn").onclick = async ()=>{
+  if(!S.pair){ toast("Load a pair first", "err"); return; }
+  if(!S.status.key_set){ toast("Add your API key in Settings", "err"); return; }
+  const btn = $("instantBtn"); btn.disabled = true;
+  try{
+    // use the freshest order book before deciding
+    const d = await pub("depth", S.pair, 2000); renderBook(d[S.pair]);
+    const plan = currentPlan(), [b,q] = splitPair(S.pair), B = b.toUpperCase(), Q = q.toUpperCase(), m = S.pairs[S.pair]||{};
+    if(!plan){ toast("Nothing to fill within the allowed price move", "err"); return; }
+    if(m.min_amount && plan.amount < num(m.min_amount)){ toast("Amount is below the pair minimum "+fmt(m.min_amount)+" "+B, "err"); return; }
+    const html = kv("Pair", esc(S.pair)) + kv("Side", S.side.toUpperCase(), S.side==="buy"?"up":"down") +
+      kv("Orders combined", plan.levels) + kv("Amount", fmt(plan.amount)+" "+B) +
+      kv("Average price", fmt(plan.avg)+" "+Q) + kv("Limit (worst) price", fmt(plan.price)+" "+Q) +
+      kv("Price move", plan.impact.toFixed(2)+"%", plan.impact>1?"warn":"") +
+      kv("You get ≈", S.side==="buy" ? fmt(plan.receive)+" "+B : fmt(plan.receive)+" "+Q, "up") +
+      "<div class='note'>Sent as one order at the worst price, so it matches all "+plan.levels+" orders at their own (better) prices."+
+      ($("iauto").checked ? " Anything left unfilled is cancelled right away." : "")+"</div>";
+    if(!await confirmBox((S.side==="buy"?"Buy ":"Sell ")+B+" instantly?", html, "Fill now", S.side==="buy"?"buy":"sell")) return;
+    const r = await priv("Trade", {pair:S.pair, type:S.side, rate:String(plan.price), amount:fmt(plan.amount)});
+    let msg = "Filled "+fmt(r.received)+" "+B;
+    if(num(r.remains)>0 && r.order_id && $("iauto").checked){
+      try{ await priv("CancelOrder", {order_id:String(r.order_id)}); msg += " · cancelled unfilled "+fmt(r.remains)+" "+B; }
+      catch(e){ msg += " · couldn't cancel the leftover ("+e.message+") — check open orders"; }
+    } else if(num(r.remains)>0) msg += " · "+fmt(r.remains)+" "+B+" still waiting";
+    toast(msg, "ok");
+    $("ispend").value = "";
+    await loadBalances(true); loadMine(); refreshMarket();
+  }catch(e){ toast(e.message, "err"); }
+  finally{ btn.disabled = false; }
+};
+
+// ---------- open orders ----------
+$("refreshMine").onclick = loadMine;
+async function loadMine(){
+  if(!S.pair || !S.status.key_set){ $("mine").innerHTML = "<div class='empty'>"+(S.status.key_set?"Load a pair":"Add API key in Settings")+"</div>"; return; }
+  try{
+    const r = await priv("ActiveOrders", {pair:S.pair});
+    $("mine").innerHTML = ordersTable(r, false);
+    bindCancel($("mine"), loadMine);
+  }catch(e){ $("mine").innerHTML = "<div class='empty'>"+esc(e.message)+"</div>"; }
+}
+function ordersTable(r, showPair){
+  const ids = Object.keys(r||{});
+  if(!ids.length) return "<div class='empty'>No open orders</div>";
+  return "<table><thead><tr>"+(showPair?"<th>Pair</th>":"")+"<th>Side</th><th class='r'>Price</th><th class='r'>Amount</th><th class='r'>Created</th><th></th></tr></thead>"+
+    ids.map(id=>{ const o = r[id]; return "<tr>"+(showPair?"<td>"+esc(o.pair)+"</td>":"")+
+      "<td class='"+(o.type==="buy"?"up":"down")+"'>"+esc(o.type)+"</td><td class='r'>"+fmt(o.rate)+"</td><td class='r'>"+fmt(o.amount)+
+      "</td><td class='r muted'>"+ts(o.timestamp_created).slice(5,16)+"</td><td class='r'><button class='btn sm' data-cancel='"+esc(id)+"' data-desc='"+esc(o.type+" "+fmt(o.amount)+" "+o.pair+" @ "+fmt(o.rate))+"'>Cancel</button></td></tr>"; }).join("")+"</table>";
+}
+function bindCancel(root, after){
+  root.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=async ()=>{
+    if(!await confirmBox("Cancel order "+b.dataset.cancel+"?", "<p>"+esc(b.dataset.desc)+"</p>", "Cancel order", "sell")) return;
+    b.disabled = true;
+    try{ const r = await priv("CancelOrder", {order_id:b.dataset.cancel}); toast("Order "+r.order_id+" cancelled", "ok");
+      if(r.funds){ S.funds = r.funds; updateAvail(); } after(); }
+    catch(e){ toast(e.message, "err"); b.disabled = false; }
+  });
+}
+
+// ---------- balances ----------
+$("refreshBal").onclick = ()=>loadBalances();
+$("hideZero").onchange = renderBalances; $("balFilter").oninput = renderBalances;
+async function loadBalances(quiet){
+  if(!S.status.key_set){ if(!quiet) $("balTable").innerHTML = "<div class='empty'>Add your API key in Settings</div>"; return; }
+  try{
+    const r = await priv("getInfo", {});
+    S.funds = r.funds || {}; S.fundsAll = r.funds_incl_orders || {};
+    showRights(r.rights); renderBalances(); updateAvail(); buildCoinList(); swapPanels.forEach(p=>p.refreshBal());
+    updateWdAvail();
+  }catch(e){ if(!quiet) $("balTable").innerHTML = "<div class='empty'>"+esc(e.message)+"</div>"; else toast(e.message, "err"); }
+}
+function showRights(rt){
+  if(!rt) return;
+  $("keyRights").innerHTML = "Key permissions: "+Object.keys(rt).map(k=>"<span class='tag' style='color:"+(rt[k]?"var(--green)":"var(--muted)")+"'>"+esc(k)+(rt[k]?" ✓":" ✗")+"</span>").join(" ");
+}
+function renderBalances(){
+  const coins = Array.from(new Set(Object.keys(S.funds).concat(Object.keys(S.fundsAll)))).sort();
+  const f = $("balFilter").value.trim().toLowerCase(), hide = $("hideZero").checked;
+  const rows = coins.filter(c=>(!f || c.indexOf(f)>=0) && (!hide || num(S.fundsAll[c])>0 || num(S.funds[c])>0));
+  if(!rows.length){ $("balTable").innerHTML = "<div class='empty'>"+(coins.length?"Nothing to show":"No balances")+"</div>"; return; }
+  $("balTable").innerHTML = "<table><thead><tr><th>Coin</th><th class='r'>Available</th><th class='r'>In orders</th><th class='r'>Total</th></tr></thead>"+
+    rows.map(c=>{ const av = num(S.funds[c]), tot = Math.max(num(S.fundsAll[c]), av);
+      return "<tr><td class='t'><b>"+esc(c.toUpperCase())+"</b></td><td class='r'>"+fmt(av)+"</td><td class='r muted'>"+fmt(tot-av)+"</td><td class='r'>"+fmt(tot)+"</td></tr>"; }).join("")+"</table>";
+}
+
+// ---------- orders tab ----------
+$("loadOrders").onclick = loadOrdersTab;
+async function loadOrdersTab(){
+  const p = $("ordPair").value.trim().toLowerCase();
+  $("ordTable").innerHTML = "<div class='empty'>Loading…</div>";
+  try{ const r = await priv("ActiveOrders", p?{pair:p}:{}); $("ordTable").innerHTML = ordersTable(r, true); bindCancel($("ordTable"), loadOrdersTab); }
+  catch(e){ $("ordTable").innerHTML = "<div class='empty'>"+esc(e.message)+(p?"":" — try entering a pair")+"</div>"; }
+}
+$("scanRecent").onclick = async ()=>{
+  const rp = (S.status.recent_pairs||[]);
+  if(!rp.length){ toast("No recent pairs yet", "err"); return; }
+  $("ordTable").innerHTML = "<div class='empty'>Checking "+rp.length+" pairs…</div>";
+  const all = {};
+  for(const p of rp){ try{ Object.assign(all, await priv("ActiveOrders", {pair:p})); }catch(e){} }
+  $("ordTable").innerHTML = ordersTable(all, true); bindCancel($("ordTable"), ()=>$("scanRecent").onclick());
+};
+$("lookup").onclick = async ()=>{
+  const id = $("oid").value.trim(); if(!id) return;
+  try{
+    const r = await priv("OrderInfo", {order_id:id}); const o = r[id] || r[Object.keys(r)[0]];
+    const st = {0:"active",1:"filled",2:"cancelled",3:"cancelled (partly filled)"};
+    $("oinfo").innerHTML = o ? ["pair","type","start_amount","amount","rate"].map(k=>kv(k, esc(o[k]))).join("")+
+      kv("created", ts(o.timestamp_created)) + kv("status", esc(st[o.status]||o.status)) : "<div class='empty'>not found</div>";
+  }catch(e){ $("oinfo").innerHTML = "<div class='empty'>"+esc(e.message)+"</div>"; }
+};
+
+// ---------- history ----------
+$("loadHist").onclick = async ()=>{
+  const p = $("histPair").value.trim().toLowerCase();
+  $("histTable").innerHTML = "<div class='empty'>Loading…</div>";
+  try{
+    const r = await priv("TradeHistory", {pair:p, count:$("histCount").value});
+    const ids = Object.keys(r||{});
+    if(!ids.length){ $("histTable").innerHTML = "<div class='empty'>No trades found</div>"; return; }
+    ids.sort((a,b)=>num(r[b].timestamp)-num(r[a].timestamp));
+    $("histTable").innerHTML = "<div class='scroll' style='max-height:600px'><table><thead><tr><th>Time</th><th>Pair</th><th>Side</th><th class='r'>Price</th><th class='r'>Amount</th><th class='r'>Total</th><th class='r'>Order</th></tr></thead>"+
+      ids.map(id=>{ const t = r[id]; return "<tr><td class='muted'>"+ts(t.timestamp)+"</td><td>"+esc(t.pair)+"</td><td class='"+(t.type==="buy"?"up":"down")+"'>"+esc(t.type)+
+        "</td><td class='r'>"+fmt(t.rate)+"</td><td class='r'>"+fmt(t.amount)+"</td><td class='r'>"+fmt(num(t.rate)*num(t.amount))+"</td><td class='r muted'>"+esc(t.order_id)+"</td></tr>"; }).join("")+"</table></div>";
+  }catch(e){ $("histTable").innerHTML = "<div class='empty'>"+esc(e.message)+"</div>"; }
+};
+
+// ---------- DeFi & Bridge ----------
+const BRIDGE_KNOWN = ["usdt_usdc","wbtc_btc","btcb_btc","wshib_shib","usdt_usdttrc20","usdt_usdtbep20"];
+function rootCoin(c){ return String(c).toLowerCase().replace(/(erc20|trc20|bep20|bsc)$/,"").replace(/^w(?=[a-z]{3,})/,"").replace(/b$/,""); }
+function isBridge(name){
+  if(BRIDGE_KNOWN.indexOf(name)>=0) return true;
+  const [a,b] = splitPair(name); return a!==b && rootCoin(a)===rootCoin(b);
+}
+let poolsLoading = null;
+async function loadPools(force){
+  if(poolsLoading) return poolsLoading;
+  if(!force && Object.keys(S.pools).length && Date.now()-(S.poolsAt||0) < 15000){ renderPools(); return; }
+  poolsLoading = call("/api/defi", {}).then(d=>{ S.pools = (d && d.pools) || {}; S.poolsAt = Date.now(); buildCoinList(); renderPools(); })
+    .catch(e=>{ toast(e.message, "err"); $("defiTable").innerHTML = $("bridgeCards").innerHTML = "<div class='empty'>"+esc(e.message)+"</div>"; })
+    .finally(()=>{ poolsLoading = null; });
+  return poolsLoading;
+}
+$("defiRefresh").onclick = ()=>loadPools(true); $("bridgeRefresh").onclick = ()=>loadPools(true);
+$("defiFilter").oninput = renderPools;
+function poolLiqUSD(p){ return ""; }
+function renderPools(){
+  const names = Object.keys(S.pools);
+  const f = $("defiFilter").value.trim().toLowerCase();
+  const list = names.filter(n=>!f || n.indexOf(f)>=0).sort((a,b)=>num(S.pools[b].vol2)*num(S.pools[b].price2) - num(S.pools[a].vol2)*num(S.pools[a].price2) || a.localeCompare(b));
+  $("defiTable").innerHTML = list.length ? "<table><thead><tr><th>Pool</th><th class='r'>Price</th><th class='r'>Liquidity</th><th class='r'>24h volume</th><th class='r'>Fee</th></tr></thead>"+
+    list.map(n=>{ const p = S.pools[n], [a,b] = splitPair(n);
+      return "<tr class='click"+(defiPanel.pool===n?" sel":"")+"' data-pool='"+esc(n)+"'><td class='t'><b>"+coinLabel(a,p.algo1)+" / "+coinLabel(b,p.algo2)+"</b>"+(isBridge(n)?" <span class='tag'>bridge</span>":"")+
+        "</td><td class='r'>"+fmt(p.price1)+"</td><td class='r'>"+fmtVol(p.liq1)+" / "+fmtVol(p.liq2)+"</td><td class='r'>"+fmtVol(p.vol1)+" / "+fmtVol(p.vol2)+"</td><td class='r'>"+fmt(num(p.fee)*100,2)+"%</td></tr>"; }).join("")+"</table>"
+    : "<div class='empty'>No pools</div>";
+  $("defiTable").querySelectorAll("tr[data-pool]").forEach(tr=>tr.onclick=()=>{ defiPanel.setPool(tr.dataset.pool); renderPools(); });
+  const bl = names.filter(isBridge).sort();
+  $("bridgeCards").innerHTML = bl.length ? bl.map(n=>{ const p = S.pools[n], [a,b] = splitPair(n);
+      return "<div class='bcard"+(bridgePanel.pool===n?" sel":"")+"' data-pool='"+esc(n)+"'><div class='t'>"+coinLabel(a,p.algo1)+" ⇄ "+coinLabel(b,p.algo2)+"</div>"+
+        "<div class='s'>1 "+esc(a.toUpperCase())+" = "+fmt(p.price1)+" "+esc(b.toUpperCase())+"</div>"+
+        "<div class='s'>liquidity "+fmtVol(p.liq1)+" / "+fmtVol(p.liq2)+" · fee "+fmt(num(p.fee)*100,2)+"%</div></div>"; }).join("")
+    : "<div class='empty'>No bridge pools found</div>";
+  $("bridgeCards").querySelectorAll(".bcard").forEach(c=>c.onclick=()=>{ bridgePanel.setPool(c.dataset.pool); renderPools(); });
+  swapPanels.forEach(sp=>sp.refreshPool());
+}
+
+function SwapPanel(root, title){
+  const id = (s)=>root.id+"_"+s;
+  root.innerHTML =
+    "<h2>"+title+"</h2>"+
+    "<div id='"+id("empty")+"' class='empty'>Pick a pool on the left</div>"+
+    "<div id='"+id("body")+"' style='display:none'>"+
+      "<div class='kv'><span>Pool</span><b id='"+id("pool")+"'></b></div>"+
+      "<label style='margin-top:10px'>Direction</label><div class='seg small' id='"+id("dir")+"'><button class='n' data-d='0'></button><button class='n' data-d='1'></button></div>"+
+      "<div style='margin-top:10px'><div class='labelrow'><label>You pay</label><span class='muted' style='font-size:12px' id='"+id("bal")+"'></span></div>"+
+        "<div class='inline'><input class='num' id='"+id("amt")+"' inputmode='decimal' placeholder='0.00000000'>"+
+        "<span class='btn' style='cursor:default;min-width:110px;text-align:center' id='"+id("payc")+"'></span></div></div>"+
+      "<div class='pct'><button class='btn sm' data-p='25'>25%</button><button class='btn sm' data-p='50'>50%</button><button class='btn sm' data-p='75'>75%</button><button class='btn sm' data-p='100'>Max</button></div>"+
+      "<div class='flip'><button class='btn' id='"+id("flip")+"' title='Swap direction'>⇅</button></div>"+
+      "<div><label>You receive (estimate)</label><div class='inline'><input class='num' id='"+id("get")+"' readonly placeholder='–'>"+
+        "<span class='btn' style='cursor:default;min-width:110px;text-align:center' id='"+id("getc")+"'></span></div></div>"+
+      "<div id='"+id("info")+"' style='margin-top:8px'></div>"+
+      "<button class='btn primary wide' id='"+id("go")+"'>Swap</button>"+
+      "<div class='note'>The estimate comes from YoBit's own swap preview. You'll confirm before anything is sent.</div>"+
+    "</div>";
+  const P = { pool:"", pay:"", root, preview:null, timer:null, seq:0 };
+  const el = (s)=>$(id(s));
+  P.setPool = (name, pay)=>{
+    P.pool = name; const [a,b] = splitPair(name);
+    P.pay = pay || b; P.preview = null;
+    el("empty").style.display = "none"; el("body").style.display = "";
+    el("amt").value = ""; el("get").value = ""; el("info").innerHTML = "";
+    P.refreshPool(); P.refreshBal();
+    store(root.id+"_pool", name);
+  };
+  P.other = ()=>{ const [a,b] = splitPair(P.pool); return P.pay===a ? b : a; };
+  P.algo = (c)=>{ const p = S.pools[P.pool]||{}, [a] = splitPair(P.pool); return c===a ? p.algo1 : p.algo2; };
+  P.refreshPool = ()=>{
+    if(!P.pool) return;
+    const p = S.pools[P.pool]; const [a,b] = splitPair(P.pool);
+    el("pool").innerHTML = coinLabel(a,p&&p.algo1)+" / "+coinLabel(b,p&&p.algo2) + (p ? " · fee "+fmt(num(p.fee)*100,2)+"%" : "");
+    el("payc").innerHTML = coinLabel(P.pay, P.algo(P.pay)); el("getc").innerHTML = coinLabel(P.other(), P.algo(P.other()));
+    el("go").textContent = "Swap "+P.pay.toUpperCase()+" → "+P.other().toUpperCase();
+    const pc = [a,b], btns = el("dir").querySelectorAll("button");
+    btns.forEach((bt,i)=>{ const from = pc[i], to = pc[1-i];
+      bt.innerHTML = coinLabel(from, P.algo(from))+" → "+coinLabel(to, P.algo(to));
+      bt.classList.toggle("on", P.pay===from); });
+  };
+  P.refreshBal = ()=>{
+    if(!P.pool) return;
+    el("bal").textContent = S.status && S.status.key_set ? "balance "+fmt(S.funds[P.pay]||0)+" "+P.pay.toUpperCase() : "";
+  };
+  P.spot = (amt)=>{ // estimate with no price impact, from pool prices
+    const p = S.pools[P.pool]; if(!p) return 0; const [a] = splitPair(P.pool);
+    return P.pay===a ? amt*num(p.price1) : amt/Math.max(num(p.price1),1e-18);
+  };
+  P.schedule = ()=>{
+    clearTimeout(P.timer); P.preview = null;
+    const amt = num(el("amt").value);
+    if(!(amt>0)){ el("get").value=""; el("info").innerHTML=""; return; }
+    el("get").value = "≈ "+fmt(P.spot(amt)*(1-num((S.pools[P.pool]||{}).fee)));
+    if(!S.status.key_set){ el("info").innerHTML = "<div class='note'>Add your API key in Settings to get an exact quote and swap.</div>"; return; }
+    el("info").innerHTML = "<div class='note'>Getting quote…</div>";
+    P.timer = setTimeout(P.quote, 700);
+  };
+  P.quote = async ()=>{
+    const amt = el("amt").value.trim(); if(!(num(amt)>0)) return null;
+    const my = ++P.seq;
+    try{
+      const r = await priv("DefiSwapInfo", {pool:P.pool, PayCurrency:P.pay, PayAmount:amt});
+      if(my!==P.seq) return null;
+      const i = r.info || r;
+      P.preview = {amt, info:i};
+      el("get").value = fmt(i.get_amount);
+      const spot = P.spot(num(amt)), impact = spot>0 ? Math.max(0,(1-num(i.get_amount)/spot)*100) : 0;
+      el("info").innerHTML = kv("Rate", "1 "+esc(String(i.pay_currency||P.pay).toUpperCase())+" = "+fmt(num(i.get_amount)/num(amt))+" "+esc(String(i.get_currency||P.other()).toUpperCase())) +
+        kv("Fee", fmt(i.fee_total)+" "+esc(String(i.fee_total_currency||"").toUpperCase())) +
+        kv("Price impact (incl. fee)", impact.toFixed(2)+"%", impact>2?"warn":"") +
+        (i.desc ? "<div class='note'>"+esc(i.desc)+"</div>" : "");
+      return P.preview;
+    }catch(e){ if(my===P.seq) el("info").innerHTML = "<div class='down' style='font-size:13px'>"+esc(e.message)+"</div>"; return null; }
+  };
+  el("amt").addEventListener("input", P.schedule);
+  P.setPay = (c)=>{ if(c===P.pay) return; P.pay = c; el("amt").value=""; P.schedule(); P.refreshPool(); P.refreshBal(); };
+  el("flip").onclick = ()=>P.setPay(P.other());
+  el("dir").querySelectorAll("button").forEach((bt,i)=>bt.onclick=()=>P.setPay(splitPair(P.pool)[i]));
+  root.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{
+    const bal = num(S.funds[P.pay]);
+    if(!(bal>0)){ toast(S.status.key_set ? "No "+P.pay.toUpperCase()+" balance" : "Add your API key in Settings", "err"); return; }
+    el("amt").value = fmt(floorTo(bal*Number(b.dataset.p)/100, 8)); P.schedule();
+  });
+  el("go").onclick = async ()=>{
+    if(!S.status.key_set){ toast("Add your API key in Settings", "err"); return; }
+    const amt = el("amt").value.trim(); if(!(num(amt)>0)){ toast("Enter an amount", "err"); return; }
+    el("go").disabled = true;
+    try{
+      clearTimeout(P.timer);
+      const q = await P.quote(); if(!q) return;
+      const i = q.info, spot = P.spot(num(amt)), impact = spot>0 ? Math.max(0,(1-num(i.get_amount)/spot)*100) : 0;
+      const html = kv("Pool", esc(P.pool)) + kv("You pay", esc(amt)+" "+coinLabel(P.pay, P.algo(P.pay))) +
+        kv("You receive ≈", fmt(i.get_amount)+" "+coinLabel(P.other(), P.algo(P.other())), "up") +
+        kv("Fee", fmt(i.fee_total)+" "+esc(String(i.fee_total_currency||"").toUpperCase())) +
+        kv("Price impact", impact.toFixed(2)+"%", impact>2?"warn":"") +
+        (impact>5 ? "<div class='warnbox' style='margin-top:10px'>Large price impact — this pool is thin for this amount.</div>" : "");
+      if(!await confirmBox("Confirm swap", html, "Swap now", "primary")) return;
+      const r = await priv("DefiSwap", {pool:P.pool, PayCurrency:P.pay, PayAmount:amt});
+      const info = r.info || {};
+      toast("Swapped "+fmt(info.pay_amount||amt)+" "+P.pay.toUpperCase()+" → "+fmt(info.get_amount)+" "+P.other().toUpperCase(), "ok");
+      el("amt").value = ""; el("get").value = ""; el("info").innerHTML = "";
+      if(r.user){ el("info").innerHTML = "<div class='note'>New balances: "+fmt(r.user.new_balance1)+" "+esc(String(r.user.new_balance1_currency||"").toUpperCase())+
+        " · "+fmt(r.user.new_balance2)+" "+esc(String(r.user.new_balance2_currency||"").toUpperCase())+"</div>"; }
+      loadBalances(true); loadPools(true);
+    }catch(e){ toast(e.message, "err"); }
+    finally{ el("go").disabled = false; }
+  };
+  return P;
+}
+const defiPanel = SwapPanel($("defiSwap"), "Swap");
+const bridgePanel = SwapPanel($("bridgeSwap"), "Bridge transfer");
+const swapPanels = [defiPanel, bridgePanel];
+
+// ---------- wallet: deposit with QR + min deposit ----------
+function qrSvg(text){
+  try{ const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createSvgTag({cellSize:5, margin:2, scalable:true}); }
+  catch(e){ return "<div class='empty' style='color:#000'>QR unavailable</div>"; }
+}
+// Read from YoBit's own deposit windows on 5 Dec 2026. Your own saved value (Wallet tab) overrides these.
+const YOBIT_DEPOSIT_INFO = {
+  ETH:   {min:"0.05", note:"This is Ethereum ETH (not Ethereum Classic ETC)."},
+  ETC:   {min:"0.05", note:"This is Ethereum Classic ETC (not Ethereum ETH)."},
+  TON:   {min:"0.05"},
+  WAVES: {min:"0.5"},
+  BTC:   {none:true, note:"If you use this address for a mining pool, set the pool's minimal payout to 0.001 BTC or 0.01 BTC."},
+  LTC:{none:true}, DASH:{none:true}, USDTERC20:{none:true}, USDTTRC20:{none:true}, USDTBEP20:{none:true}, USDT:{none:true}
+};
+const YOBIT_INFO_DATE = "5 Dec 2026";
+function minFromResponse(r){
+  for(const k of Object.keys(r||{})){ if(/min/i.test(k) && r[k]!=null && r[k]!=="") return {key:k, val:r[k]}; }
+  return null;
+}
+$("getDep").onclick = async ()=>{
+  const c = $("depCoin").value.trim().toUpperCase(); if(!c){ toast("Pick a coin", "err"); return; }
+  if($("depNew").checked && !await confirmBox("Generate a new address?", "<p class='muted'>YoBit will create a new deposit address for "+esc(c)+".</p>")) return;
+  $("depOut").innerHTML = "<div class='empty'>Loading…</div>";
+  try{
+    const r = await priv("GetDepositAddress", {coinName:c, need_new:$("depNew").checked});
+    const addr = String(r.address||"");
+    const fromApi = minFromResponse(r), saved = (S.status.coin_notes||{})[c], known = YOBIT_DEPOSIT_INFO[c.replace(/[^A-Z0-9]/g,"")];
+    const minVal = saved ? "<span class='warn'>"+fmt(saved)+" "+esc(c)+"</span> <span class='muted'>(your value)</span>"
+      : known && known.min ? "<span class='warn'>"+fmt(known.min)+" "+esc(c)+"</span> <span class='muted'>(YoBit, checked "+YOBIT_INFO_DATE+")</span>"
+      : known && known.none ? "<span class='muted'>none shown by YoBit</span>"
+      : "<span class='muted'>not known — check YoBit or add your own</span>";
+    const noteHtml = known && known.note ? "<div class='warnbox' style='margin-top:8px;font-size:12px'>"+esc(known.note)+"</div>" : "";
+    const minHtml = fromApi ? kv("Minimum deposit", fmt(fromApi.val)+" "+esc(c), "warn") + noteHtml
+      : "<div class='kv'><span>Minimum deposit</span><b>"+minVal+"</b></div>"+noteHtml+
+        "<div class='inline' style='margin-top:6px'><input class='num' id='minNote' inputmode='decimal' placeholder='Set your own minimum (optional)' value='"+esc(saved||"")+"'>"+
+        "<button class='btn sm' id='minSave'>Save</button></div>";
+    const extra = Object.keys(r).filter(k=>["address","processed_amount","server_time"].indexOf(k)<0 && (!fromApi || k!==fromApi.key))
+      .map(k=>kv(esc(k.replace(/_/g," ")), esc(typeof r[k]==="object"?JSON.stringify(r[k]):r[k]))).join("");
+    $("depOut").innerHTML = "<div class='qrwrap'><div class='qr'>"+qrSvg(addr)+"</div><div class='qrinfo'>"+
+      "<label>"+esc(c)+" deposit address</label><div class='addr'>"+esc(addr)+"</div>"+
+      "<div class='row' style='margin:8px 0'><button class='btn sm' id='copyDep'>Copy address</button></div>"+
+      minHtml + (r.processed_amount!=null ? kv("Deposited so far", fmt(r.processed_amount)+" "+esc(c)) : "") + extra +
+      "<div class='note'>Send only "+esc(c)+" on the network YoBit lists for it. Amounts below the minimum may be lost.</div></div></div>";
+    $("copyDep").onclick = ()=>{ (navigator.clipboard ? navigator.clipboard.writeText(addr) : Promise.reject()).then(()=>toast("Copied","ok"), ()=>toast("Select and copy it manually","err")); };
+    if($("minSave")) $("minSave").onclick = async ()=>{
+      try{ const notes = await call("/api/coinnote", {coin:c, min_deposit:$("minNote").value.trim()}); S.status.coin_notes = notes; toast("Saved minimum for "+c, "ok"); $("getDep").onclick(); }
+      catch(e){ toast(e.message, "err"); }
+    };
+  }catch(e){ $("depOut").innerHTML = "<div class='empty'>"+esc(e.message)+"</div>"; }
+};
+$("depCoin").addEventListener("keydown", e=>{ if(e.key==="Enter") $("getDep").onclick(); });
+
+// ---------- wallet: withdraw with QR scanning ----------
+function updateWdAvail(){
+  const c = $("wdCoin").value.trim().toLowerCase();
+  $("wdAvail").textContent = c && S.status.key_set ? "(available "+fmt(S.funds[c]||0)+")" : "";
+}
+$("wdCoin").addEventListener("input", updateWdAvail);
+const Scan = { stream:null, raf:0, detector:null, canvas:document.createElement("canvas"), jsqr:null };
+function loadJsQR(){
+  if(window.jsQR) return Promise.resolve(window.jsQR);
+  if(Scan.jsqr) return Scan.jsqr;
+  Scan.jsqr = new Promise((res, rej)=>{ const s = document.createElement("script"); s.src = "/lib/jsqr.js";
+    s.onload = ()=>res(window.jsQR); s.onerror = ()=>rej(new Error("QR reader failed to load")); document.head.appendChild(s); });
+  return Scan.jsqr;
+}
+function decodeImageData(img){ const r = window.jsQR && window.jsQR(img.data, img.width, img.height, {inversionAttempts:"attemptBoth"}); return r ? r.data : null; }
+function parseScanned(text){
+  let t = String(text||"").trim(), amount = null;
+  const m = t.match(/^([a-z][a-z0-9+.-]*):(?:\/\/)?([^?]+)(?:\?(.*))?$/i);
+  if(m && !/^0x/i.test(t)){
+    t = m[2];
+    if(m[3]){ const q = new URLSearchParams(m[3]); amount = q.get("amount") || q.get("tx_amount"); }
+  }
+  if(/^ethereum:/i.test(text)){ t = String(text).replace(/^ethereum:/i,"").split(/[?@/]/)[0]; }
+  return {address:t, amount};
+}
+function useScanned(text){
+  const p = parseScanned(text);
+  if(!p.address){ toast("That QR code has no address", "err"); return; }
+  $("wdAddr").value = p.address; $("wdAddr2").value = p.address;
+  if(p.amount && !$("wdAmt").value) $("wdAmt").value = p.amount;
+  closeScanner(); toast("Address scanned — check it before sending", "ok");
+}
+async function openScanner(){
+  $("scanner").classList.add("on"); $("scanMsg").textContent = "Starting camera…";
+  try{ await loadJsQR(); }catch(e){ $("scanMsg").textContent = e.message; }
+  if("BarcodeDetector" in window){ try{ Scan.detector = new BarcodeDetector({formats:["qr_code"]}); }catch(e){ Scan.detector = null; } }
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ $("scanMsg").textContent = "No camera access here — use “From image…” with a screenshot or photo of the QR code."; return; }
+  try{
+    Scan.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}}, audio:false});
+    const v = $("scanVideo"); v.srcObject = Scan.stream; await v.play();
+    $("scanMsg").textContent = "Point the camera at the QR code.";
+    const tick = async ()=>{
+      if(!Scan.stream) return;
+      if(v.readyState >= 2 && v.videoWidth){
+        let found = null;
+        if(Scan.detector){ try{ const r = await Scan.detector.detect(v); if(r && r[0]) found = r[0].rawValue; }catch(e){} }
+        if(!found && window.jsQR){
+          const c = Scan.canvas, w = Math.min(v.videoWidth, 800), h = Math.round(v.videoHeight*w/v.videoWidth);
+          c.width = w; c.height = h; const ctx = c.getContext("2d", {willReadFrequently:true});
+          ctx.drawImage(v, 0, 0, w, h); found = decodeImageData(ctx.getImageData(0,0,w,h));
+        }
+        if(found){ useScanned(found); return; }
+      }
+      Scan.raf = setTimeout(tick, 150);
+    };
+    tick();
+  }catch(e){ $("scanMsg").textContent = "Camera not available ("+(e.name||e.message)+"). Use “From image…” instead."; }
+}
+function closeScanner(){
+  clearTimeout(Scan.raf);
+  if(Scan.stream){ Scan.stream.getTracks().forEach(t=>t.stop()); Scan.stream = null; }
+  $("scanVideo").srcObject = null; $("scanner").classList.remove("on");
+}
+$("scanAddr").onclick = openScanner; $("scanClose").onclick = closeScanner;
+$("scanFile").onchange = async (e)=>{
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if(!f) return;
+  try{
+    await loadJsQR();
+    const img = new Image(); const url = URL.createObjectURL(f);
+    await new Promise((res, rej)=>{ img.onload = res; img.onerror = rej; img.src = url; });
+    const c = Scan.canvas, scale = Math.min(1, 1600/Math.max(img.width, img.height));
+    c.width = Math.round(img.width*scale); c.height = Math.round(img.height*scale);
+    const ctx = c.getContext("2d", {willReadFrequently:true}); ctx.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    const found = decodeImageData(ctx.getImageData(0,0,c.width,c.height));
+    if(found) useScanned(found); else $("scanMsg").textContent = "No QR code found in that image. Try a sharper, closer picture.";
+  }catch(err){ $("scanMsg").textContent = "Couldn't read that image."; }
+};
+$("wdBtn").onclick = async ()=>{
+  const coin = $("wdCoin").value.trim().toUpperCase(), amt = $("wdAmt").value.trim(), a1 = $("wdAddr").value.trim(), a2 = $("wdAddr2").value.trim();
+  if(!coin || !(num(amt)>0) || !a1){ toast("Fill in coin, amount and address", "err"); return; }
+  if(a1!==a2){ toast("The two addresses don't match", "err"); return; }
+  const ok = await confirmBox("Withdraw "+esc(amt)+" "+esc(coin)+"?",
+    "<div class='kv'><span>To</span></div><div class='addr'>"+esc(a1)+"</div><div class='warnbox' style='margin-top:10px'>This can't be undone. Make sure the address is on the right network.</div>",
+    "Withdraw", "sell");
+  if(!ok) return;
+  try{ await priv("WithdrawCoinsToAddress", {coinName:coin, amount:amt, address:a1}); toast("Withdrawal request sent", "ok");
+    $("wdAmt").value=""; $("wdAddr").value=""; $("wdAddr2").value=""; loadBalances(true); }
+  catch(e){ toast(e.message, "err"); }
+};
+
+// ---------- start ----------
+(async function init(){
+  try{ await refreshStatus(); }catch(e){ setConn(false, "local server not running"); toast(e.message, "err"); return; }
+  const sl = load("slip"); if(sl) $("islip").value = sl;
+  setSide("buy"); setMode(load("mode")==="instant" ? "instant" : "limit");
+  await loadPairs();
+  if(S.status.key_set) loadBalances(true);
+  const dp = load("defiSwap_pool"), bp = load("bridgeSwap_pool");
+  if(dp || bp) loadPools().then(()=>{ if(dp && S.pools[dp]) defiPanel.setPool(dp); if(bp && S.pools[bp]) bridgePanel.setPool(bp); renderPools(); });
+  const last = load("pair"); if(last){ $("pair").value = last; selectPair(); }
+  const tab = load("tab"); if(tab && $("tab-"+tab)) showTab(tab);
+  if(!S.status.key_set) toast("Market data works now. Add your API key in Settings to trade.");
+})();
+</script>
+</body>
+</html>

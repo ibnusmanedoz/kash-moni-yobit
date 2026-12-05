@@ -1,0 +1,11 @@
+{
+  "appId": "com.kashmoni.yobit",
+  "appName": "Kash Moni Yobit",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}

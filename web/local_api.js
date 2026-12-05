@@ -1,0 +1,336 @@
+/*
+ * Kash Moni Yobit - in-app backend for the Android version.
+ *
+ * Does the same job as the Python program on the desktop: keeps your API key
+ * profiles, signs Trade API requests (HMAC-SHA512) and talks to YoBit. Network
+ * calls go through Capacitor's native HTTP, so they are not blocked by the
+ * browser's cross-site rules. Settings stay in this app's private storage.
+ */
+(function(){
+"use strict";
+
+const KNOWN_BASES = ["https://yobit.net", "https://yovip.net"];
+const MAX_NONCE = 2147483646;
+const PAIR_RE = /^[a-z0-9]+_[a-z0-9]+$/;
+const PAIRS_RE = /^[a-z0-9]+_[a-z0-9]+(-[a-z0-9]+_[a-z0-9]+)*$/;
+const COIN_RE = /^[A-Za-z0-9]{1,20}$/;
+const STORE_KEY = "km_config_v2";
+
+class ApiError extends Error {}
+
+// ---------------------------------------------------------------- settings
+const DEFAULTS = {
+  base: KNOWN_BASES[0], save_secret: true, withdrawals_enabled: false,
+  recent_pairs: [], coin_notes: {}, profiles: {}, active: ""
+};
+const memSecrets = {};
+let cfg = loadCfg();
+
+function loadCfg(){
+  let d = JSON.parse(JSON.stringify(DEFAULTS));
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(raw){ const st = JSON.parse(raw); for(const k in DEFAULTS){ if(k in st) d[k] = st[k]; } }
+  }catch(e){}
+  for(const [name, p] of Object.entries(d.profiles || {})){
+    p.nonce = parseInt(p.nonce || 0, 10) || 0;
+    if(p.secret) memSecrets[name] = p.secret;
+    delete p.secret;
+  }
+  if(!(d.active in d.profiles)) d.active = Object.keys(d.profiles)[0] || "";
+  return d;
+}
+function saveCfg(){
+  const out = JSON.parse(JSON.stringify(cfg));
+  for(const [name, p] of Object.entries(out.profiles)) p.secret = out.save_secret ? (memSecrets[name] || "") : "";
+  try{ localStorage.setItem(STORE_KEY, JSON.stringify(out)); }
+  catch(e){ throw new ApiError("Could not save settings on this phone: " + e.message); }
+}
+const profile = () => cfg.profiles[cfg.active || ""] || null;
+const activeKey = () => (profile() || {}).key || "";
+const activeSecret = () => memSecrets[cfg.active || ""] || "";
+
+function cleanName(n){
+  n = String(n || "").replace(/\s+/g, " ").trim();
+  if(!n || n.length > 40) throw new ApiError("Give the key a name (up to 40 characters).");
+  return n;
+}
+function nextNonce(){
+  const p = profile();
+  if(!p) throw new ApiError("Add an API key in Settings first.");
+  const n = (parseInt(p.nonce || 0, 10) || 0) + 1;
+  if(n > MAX_NONCE) throw new ApiError("This API key has used up its nonce range. Create a new API key on YoBit and enter it in Settings.");
+  p.nonce = n; saveCfg(); return n;
+}
+function bumpNonceTo(v){ const p = profile(); if(p && v > (p.nonce || 0)){ p.nonce = v; saveCfg(); } }
+
+// ---------------------------------------------------------------- numbers
+function isDec(v){ return typeof v === "string" ? /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(v.trim()) : typeof v === "number"; }
+function positiveDecimal(v, name){
+  const s = String(v == null ? "" : v).trim();
+  if(!isDec(s)) throw new ApiError(name + " must be a number");
+  const n = Number(s);
+  if(!isFinite(n) || n <= 0) throw new ApiError(name + " must be greater than zero");
+  // normalise without losing digits: strip leading zeros / trailing zeros
+  let out = s;
+  if(/e/i.test(out)) out = n.toFixed(12);
+  if(out.indexOf(".") >= 0) out = out.replace(/0+$/, "").replace(/\.$/, "");
+  out = out.replace(/^0+(?=\d)/, "");
+  return out;
+}
+const cleanPair = (v) => { v = String(v || "").trim().toLowerCase(); if(!PAIR_RE.test(v)) throw new ApiError("Pair must look like ltc_btc"); return v; };
+
+// keep decimal values exact by turning float literals in YoBit's JSON into strings
+function parseJSONExact(text){
+  const t = text.replace(/("(?:[^"\\]|\\.)*")|(-?\d+\.\d+(?:[eE][-+]?\d+)?)/g, (m, str, num) => str ? str : '"' + num + '"');
+  return JSON.parse(t);
+}
+
+// ---------------------------------------------------------------- HTTP
+const base = () => (cfg.base || KNOWN_BASES[0]).replace(/\/+$/, "");
+async function http(url, opts){
+  const host = url.replace(/^https?:\/\//, "").split("/")[0];
+  let r;
+  try{
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), 25000) : null;
+    r = await fetch(url, Object.assign({cache: "no-store", signal: ctl ? ctl.signal : undefined}, opts || {}));
+    if(timer) clearTimeout(timer);
+  }catch(e){
+    throw new ApiError("Cannot reach " + host + ". Check your internet/DNS or switch the domain in Settings.");
+  }
+  const text = await r.text();
+  const head = text.slice(0, 300).toLowerCase();
+  if(!text.trim().startsWith("{") && !text.trim().startsWith("[")){
+    if(head.indexOf("<html") >= 0 || head.indexOf("cloudflare") >= 0)
+      throw new ApiError(host + " sent a web page instead of data (probably an anti-bot check). Wait a minute or switch the domain in Settings.");
+    throw new ApiError(r.ok ? "Unexpected reply from " + host + "." : host + " answered HTTP " + r.status + ". If this keeps happening, switch the domain in Settings.");
+  }
+  try{ return parseJSONExact(text); }catch(e){ throw new ApiError("Unexpected reply from " + host + "."); }
+}
+
+const cache = new Map();
+async function cached(url, ttlMs){
+  const hit = cache.get(url), now = Date.now();
+  if(hit && now - hit.t < ttlMs) return hit.d;
+  const d = await http(url, {headers: {"Accept": "application/json"}});
+  if(d && d.success === 0) throw new ApiError(String(d.error || "YoBit returned an error"));
+  cache.set(url, {t: now, d});
+  if(cache.size > 400){ const first = cache.keys().next().value; cache.delete(first); }
+  return d;
+}
+
+async function publicCall(method, pairs, limit){
+  if(["info","ticker","depth","trades"].indexOf(method) < 0) throw new ApiError("Unknown public method");
+  let url = base() + "/api/3/" + method;
+  const q = [];
+  if(method !== "info"){
+    if(!PAIRS_RE.test(pairs || "")) throw new ApiError("Invalid pair list");
+    url += "/" + pairs; q.push("ignore_invalid=1");
+  }
+  if(limit) q.push("limit=" + Math.max(1, Math.min(parseInt(limit, 10) || 150, 2000)));
+  if(q.length) url += "?" + q.join("&");
+  return cached(url, method === "info" ? 3600e3 : 2000);
+}
+async function defiInfo(pools){
+  let url = base() + "/api/defi/info";
+  if(pools){ if(!PAIRS_RE.test(pools)) throw new ApiError("Invalid pool list"); url += "/" + pools; }
+  return cached(url, 3000);
+}
+async function pairList(){
+  const info = await publicCall("info");
+  const out = {};
+  for(const [name, p] of Object.entries(info.pairs || {})){
+    out[name] = {dp: p.decimal_places != null ? p.decimal_places : 8, min_price: p.min_price, max_price: p.max_price,
+      min_amount: p.min_amount, min_total: p.min_total, fee: p.fee, hidden: p.hidden || 0};
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- signing
+const enc = new TextEncoder();
+async function hmacSha512Hex(secret, msg){
+  const k = await crypto.subtle.importKey("raw", enc.encode(secret), {name: "HMAC", hash: "SHA-512"}, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", k, enc.encode(msg));
+  return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function formEncode(fields){
+  return fields.map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v).replace(/%20/g, "+")).join("&");
+}
+
+// requests must reach YoBit in nonce order: run them one at a time
+let queue = Promise.resolve();
+function serial(fn){ const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; }
+
+async function privateCall(method, params, attempt){
+  attempt = attempt || 0;
+  const key = activeKey().trim(), secret = activeSecret().trim();
+  if(!key || !secret) throw new ApiError("Add your API key and secret in Settings first.");
+  const data = await serial(async () => {
+    const nonce = nextNonce();
+    const fields = [["method", method]];
+    for(const [k, v] of Object.entries(params || {})){ if(v !== undefined && v !== null && v !== "") fields.push([k, String(v)]); }
+    fields.push(["nonce", String(nonce)]);
+    const body = formEncode(fields);
+    const sign = await hmacSha512Hex(secret, body);
+    return http(base() + "/tapi/", {method: "POST", body,
+      headers: {"Key": key, "Sign": sign, "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}});
+  });
+  if(!data || typeof data !== "object") throw new ApiError("Unexpected reply from YoBit.");
+  if(data.success === 1) return data;
+  const err = String(data.error || "YoBit returned an error");
+  if(/nonce/i.test(err)){
+    const m = err.match(/should send\D*(\d+)/i);
+    const nums = m ? [parseInt(m[1], 10)] : (err.match(/\d{4,}/g) || []).map(x => parseInt(x, 10));
+    const cur = (profile() || {}).nonce || 0;
+    let target = null;
+    if(nums.length && attempt === 0) target = Math.max.apply(null, nums);
+    else if(attempt <= 1) target = Math.max(cur, Math.floor(Date.now() / 1000));
+    else if(attempt === 2) target = Math.max(cur, Math.floor((cur + MAX_NONCE) / 2));
+    if(target !== null && target < MAX_NONCE - 10){ bumpNonceTo(target); return privateCall(method, params, attempt + 1); }
+    throw new ApiError("YoBit keeps rejecting this key's nonce (it was used by another app or bot with very high numbers). Create a new API key on YoBit and add it in Settings - new keys start fresh.");
+  }
+  throw new ApiError(err);
+}
+
+function buildPrivateParams(method, p){
+  p = p || {};
+  if(method === "getInfo") return {};
+  if(method === "Trade"){
+    const t = String(p.type || "").toLowerCase();
+    if(t !== "buy" && t !== "sell") throw new ApiError("Type must be buy or sell");
+    return {pair: cleanPair(p.pair), type: t, rate: positiveDecimal(p.rate, "Price"), amount: positiveDecimal(p.amount, "Amount")};
+  }
+  if(method === "ActiveOrders") return p.pair ? {pair: cleanPair(p.pair)} : {};
+  if(method === "OrderInfo" || method === "CancelOrder"){
+    const oid = String(p.order_id || "").trim();
+    if(!/^\d+$/.test(oid)) throw new ApiError("Order ID must be a number");
+    return {order_id: oid};
+  }
+  if(method === "TradeHistory"){
+    const out = {count: String(Math.max(1, Math.min(parseInt(p.count || 100, 10) || 100, 1000))), order: "DESC"};
+    if(p.pair) out.pair = cleanPair(p.pair);
+    return out;
+  }
+  if(method === "GetDepositAddress"){
+    const coin = String(p.coinName || "").trim();
+    if(!COIN_RE.test(coin)) throw new ApiError("Coin must look like BTC");
+    return {coinName: coin.toUpperCase(), need_new: p.need_new ? "1" : "0"};
+  }
+  if(method === "WithdrawCoinsToAddress"){
+    if(!cfg.withdrawals_enabled) throw new ApiError("Withdrawals are switched off in Settings.");
+    const coin = String(p.coinName || "").trim(), addr = String(p.address || "").trim();
+    if(!COIN_RE.test(coin)) throw new ApiError("Coin must look like BTC");
+    if(!addr || addr.length > 200 || /\s/.test(addr)) throw new ApiError("Address looks invalid");
+    return {coinName: coin.toUpperCase(), amount: positiveDecimal(p.amount, "Amount"), address: addr};
+  }
+  if(method === "DefiSwapInfo" || method === "DefiSwap"){
+    const pool = cleanPair(p.pool), pay = String(p.PayCurrency || "").trim().toLowerCase();
+    if(pool.split("_").indexOf(pay) < 0) throw new ApiError("Pay currency must be one of the pool's two coins");
+    return {pool, PayCurrency: pay, PayAmount: positiveDecimal(p.PayAmount, "Amount")};
+  }
+  throw new ApiError("Method not allowed: " + method);
+}
+
+// ---------------------------------------------------------------- profiles
+function profileList(){
+  return Object.entries(cfg.profiles).map(([name, p]) => {
+    const k = p.key || "";
+    return {name, key_hint: k.length > 8 ? k.slice(0, 4) + "…" + k.slice(-4) : "set", secret_set: !!memSecrets[name]};
+  });
+}
+function status(){
+  const key = activeKey();
+  return {
+    base: base(), known_bases: KNOWN_BASES, key_set: !!key,
+    key_hint: key.length > 8 ? key.slice(0, 4) + "…" + key.slice(-4) : "",
+    secret_set: !!activeSecret(), profiles: profileList(), active: cfg.active || "",
+    save_secret: !!cfg.save_secret, withdrawals_enabled: !!cfg.withdrawals_enabled,
+    recent_pairs: cfg.recent_pairs || [], coin_notes: cfg.coin_notes || {},
+    config_path: "this phone (app storage)", nonce: (profile() || {}).nonce || 0
+  };
+}
+function settings(b){
+  if("base" in b){
+    const v = String(b.base).trim().replace(/\/+$/, "");
+    if(!/^https:\/\/[a-z0-9.-]+$/i.test(v)) throw new ApiError("Domain must look like https://yobit.net");
+    cfg.base = v; cache.clear();
+  }
+  if("save_secret" in b) cfg.save_secret = !!b.save_secret;
+  if("withdrawals_enabled" in b) cfg.withdrawals_enabled = !!b.withdrawals_enabled;
+  if(b.profile_name){
+    const name = cleanName(b.profile_name), key = String(b.key || "").trim(), secret = String(b.secret || "").trim();
+    if(!(name in cfg.profiles)){
+      if(!key) throw new ApiError("Enter the API key for the new profile.");
+      cfg.profiles[name] = {key, nonce: 0};
+    } else if(b.new){
+      throw new ApiError("A key called '" + name + "' already exists.");
+    } else if(key && key !== cfg.profiles[name].key){
+      cfg.profiles[name].key = key; cfg.profiles[name].nonce = 0;
+    }
+    if(secret) memSecrets[name] = secret;
+    cfg.active = name;
+  }
+  if(b.switch_profile){
+    if(!(b.switch_profile in cfg.profiles)) throw new ApiError("No saved key called '" + b.switch_profile + "'.");
+    cfg.active = b.switch_profile;
+  }
+  if(b.rename_profile){
+    const old = String(b.rename_profile), nn = cleanName(b.new_name);
+    if(!(old in cfg.profiles)) throw new ApiError("No saved key called '" + old + "'.");
+    if(nn !== old){
+      if(nn in cfg.profiles) throw new ApiError("A key called '" + nn + "' already exists.");
+      cfg.profiles[nn] = cfg.profiles[old]; delete cfg.profiles[old];
+      if(old in memSecrets){ memSecrets[nn] = memSecrets[old]; delete memSecrets[old]; }
+      if(cfg.active === old) cfg.active = nn;
+    }
+  }
+  if(b.delete_profile){
+    delete cfg.profiles[b.delete_profile]; delete memSecrets[b.delete_profile];
+    if(cfg.active === b.delete_profile) cfg.active = Object.keys(cfg.profiles)[0] || "";
+  }
+  saveCfg();
+  return status();
+}
+function addRecentPair(pair){
+  const rp = (cfg.recent_pairs || []).filter(p => p !== pair);
+  rp.unshift(pair); cfg.recent_pairs = rp.slice(0, 20); saveCfg();
+  return cfg.recent_pairs;
+}
+
+// ---------------------------------------------------------------- router
+async function route(path, b){
+  b = b || {};
+  switch(path){
+    case "/api/status": return status();
+    case "/api/settings": return settings(b);
+    case "/api/pairs": return pairList();
+    case "/api/public": return publicCall(String(b.method), String(b.pairs || "").toLowerCase(), b.limit);
+    case "/api/defi": return defiInfo(String(b.pools || "").toLowerCase());
+    case "/api/private": {
+      const method = String(b.method || "");
+      const params = buildPrivateParams(method, b.params);
+      const res = await privateCall(method, params);
+      if(method === "Trade") addRecentPair(params.pair);
+      return ("return" in res) ? res["return"] : res;
+    }
+    case "/api/recent": return addRecentPair(cleanPair(b.pair));
+    case "/api/coinnote": {
+      const coin = String(b.coin || "").trim().toUpperCase();
+      if(!COIN_RE.test(coin)) throw new ApiError("Coin must look like BTC");
+      const val = String(b.min_deposit || "").trim();
+      const notes = Object.assign({}, cfg.coin_notes || {});
+      if(val) notes[coin] = positiveDecimal(val, "Minimum deposit"); else delete notes[coin];
+      cfg.coin_notes = notes; saveCfg();
+      return notes;
+    }
+  }
+  throw new ApiError("Unknown endpoint");
+}
+
+window.KMLocalApi = async function(path, body){
+  try{ return {ok: true, data: await route(path, body)}; }
+  catch(e){ return {ok: false, error: (e instanceof ApiError) ? e.message : "Internal error: " + (e && e.message || e)}; }
+};
+window.KMLocalApi._test = {parseJSONExact, positiveDecimal, hmacSha512Hex, formEncode};
+})();
