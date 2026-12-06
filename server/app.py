@@ -132,8 +132,9 @@ class Config:
                 pass
             os.replace(tmp, self.path)
 
-    def profile(self):
-        return self.data["profiles"].get(self.data.get("active") or "")
+    def profile(self, name=None):
+        """The key profile in use, or a specific one by name (for the multi-key bot)."""
+        return self.data["profiles"].get(name if name else (self.data.get("active") or ""))
 
     def get(self, k):
         with self.lock:
@@ -142,13 +143,13 @@ class Config:
                 return p.get(k) if p else ("" if k == "key" else 0)
             return self.data.get(k)
 
-    def secret(self):
+    def secret(self, name=None):
         with self.lock:
-            return self.secrets.get(self.data.get("active") or "", "")
+            return self.secrets.get(name if name else (self.data.get("active") or ""), "")
 
-    def next_nonce(self):
+    def next_nonce(self, name=None):
         with self.lock:
-            p = self.profile()
+            p = self.profile(name)
             if not p:
                 raise ApiError("Add an API key in Settings first.")
             # another copy of the app may have used this key: never go backwards
@@ -176,9 +177,9 @@ class Config:
         except Exception:
             return 0
 
-    def bump_nonce_to(self, value):
+    def bump_nonce_to(self, value, name=None):
         with self.lock:
-            p = self.profile()
+            p = self.profile(name)
             if p and value > int(p.get("nonce") or 0):
                 p["nonce"] = value
                 self.save()
@@ -439,13 +440,15 @@ class YobitClient:
         return out
 
     # ---- trade API --------------------------------------------------------
-    def private(self, method, params, _retry=True):
-        key = (self.cfg.get("key") or "").strip()
-        secret = (self.cfg.secret() or "").strip()
+    def private(self, method, params, _retry=True, profile=None):
+        if profile and not self.cfg.profile(profile):
+            raise ApiError("No saved key called '%s'." % profile)
+        key = ((self.cfg.profile(profile) or {}).get("key") or "").strip()
+        secret = (self.cfg.secret(profile) or "").strip()
         if not key or not secret:
             raise ApiError("Add your API key and secret in Settings first.")
         with self.private_lock:
-            nonce = self.cfg.next_nonce()
+            nonce = self.cfg.next_nonce(profile)
             fields = [("method", method)]
             fields += [(k, str(v)) for k, v in params.items() if v not in (None, "")]
             fields.append(("nonce", str(nonce)))
@@ -477,7 +480,7 @@ class YobitClient:
             attempt = 0 if _retry is True else int(_retry)
             m = re.search(r"should send\D*(\d+)", err, re.I)
             nums = [int(m.group(1))] if m else [int(x) for x in re.findall(r"\d{4,}", err)]
-            cur = int(self.cfg.get("nonce") or 0)
+            cur = int((self.cfg.profile(profile) or {}).get("nonce") or 0)
             if nums and attempt == 0:
                 target = max(nums)
             elif attempt <= 1:
@@ -488,8 +491,8 @@ class YobitClient:
                 target = None
             if target is not None and target < MAX_NONCE - 10:
                 print("Nonce rejected by YoBit; jumping ahead to %d and retrying." % (target + 1))
-                self.cfg.bump_nonce_to(target)
-                return self.private(method, params, _retry=attempt + 1)
+                self.cfg.bump_nonce_to(target, profile)
+                return self.private(method, params, _retry=attempt + 1, profile=profile)
             raise ApiError(
                 "YoBit keeps rejecting this key's nonce (it was used by another app or "
                 "bot with very high numbers). Create a new API key on YoBit and add it "
@@ -736,7 +739,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/private":
             method = str(b.get("method", ""))
             params = build_private_params(method, b.get("params"), cfg)
-            res = cl.private(method, params)
+            prof = str(b.get("profile") or "") or None   # the bot can sign with any saved key
+            res = cl.private(method, params, profile=prof)
             if method == "Trade":
                 cfg.add_recent_pair(params["pair"])
             return res.get("return", res)

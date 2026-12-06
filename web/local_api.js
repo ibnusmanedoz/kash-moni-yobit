@@ -46,7 +46,8 @@ function saveCfg(){
   try{ localStorage.setItem(STORE_KEY, JSON.stringify(out)); }
   catch(e){ throw new ApiError("Could not save settings on this phone: " + e.message); }
 }
-const profile = () => cfg.profiles[cfg.active || ""] || null;
+// the key in use, or a specific saved key by name (for the multi-key bot)
+const profile = (name) => cfg.profiles[name || cfg.active || ""] || null;
 const activeKey = () => (profile() || {}).key || "";
 const activeSecret = () => memSecrets[cfg.active || ""] || "";
 
@@ -55,14 +56,14 @@ function cleanName(n){
   if(!n || n.length > 40) throw new ApiError("Give the key a name (up to 40 characters).");
   return n;
 }
-function nextNonce(){
-  const p = profile();
+function nextNonce(name){
+  const p = profile(name);
   if(!p) throw new ApiError("Add an API key in Settings first.");
   const n = (parseInt(p.nonce || 0, 10) || 0) + 1;
   if(n > MAX_NONCE) throw new ApiError("This API key has used up its nonce range. Create a new API key on YoBit and enter it in Settings.");
   p.nonce = n; saveCfg(); return n;
 }
-function bumpNonceTo(v){ const p = profile(); if(p && v > (p.nonce || 0)){ p.nonce = v; saveCfg(); } }
+function bumpNonceTo(v, name){ const p = profile(name); if(p && v > (p.nonce || 0)){ p.nonce = v; saveCfg(); } }
 
 // ---------------------------------------------------------------- numbers
 function isDec(v){ return typeof v === "string" ? /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(v.trim()) : typeof v === "number"; }
@@ -193,12 +194,13 @@ function formEncode(fields){
 let queue = Promise.resolve();
 function serial(fn){ const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; }
 
-async function privateCall(method, params, attempt){
+async function privateCall(method, params, attempt, prof){
   attempt = attempt || 0;
-  const key = activeKey().trim(), secret = activeSecret().trim();
+  if(prof && !profile(prof)) throw new ApiError("No saved key called '" + prof + "'.");
+  const key = ((profile(prof) || {}).key || "").trim(), secret = (memSecrets[prof || cfg.active || ""] || "").trim();
   if(!key || !secret) throw new ApiError("Add your API key and secret in Settings first.");
   const data = await serial(async () => {
-    const nonce = nextNonce();
+    const nonce = nextNonce(prof);
     const fields = [["method", method]];
     for(const [k, v] of Object.entries(params || {})){ if(v !== undefined && v !== null && v !== "") fields.push([k, String(v)]); }
     fields.push(["nonce", String(nonce)]);
@@ -213,12 +215,12 @@ async function privateCall(method, params, attempt){
   if(/nonce/i.test(err)){
     const m = err.match(/should send\D*(\d+)/i);
     const nums = m ? [parseInt(m[1], 10)] : (err.match(/\d{4,}/g) || []).map(x => parseInt(x, 10));
-    const cur = (profile() || {}).nonce || 0;
+    const cur = (profile(prof) || {}).nonce || 0;
     let target = null;
     if(nums.length && attempt === 0) target = Math.max.apply(null, nums);
     else if(attempt <= 1) target = Math.max(cur, Math.floor(Date.now() / 1000));
     else if(attempt === 2) target = Math.max(cur, Math.floor((cur + MAX_NONCE) / 2));
-    if(target !== null && target < MAX_NONCE - 10){ bumpNonceTo(target); return privateCall(method, params, attempt + 1); }
+    if(target !== null && target < MAX_NONCE - 10){ bumpNonceTo(target, prof); return privateCall(method, params, attempt + 1, prof); }
     throw new ApiError("YoBit keeps rejecting this key's nonce (it was used by another app or bot with very high numbers). Create a new API key on YoBit and add it in Settings - new keys start fresh.");
   }
   throw new ApiError(err);
@@ -344,7 +346,7 @@ async function route(path, b){
     case "/api/private": {
       const method = String(b.method || "");
       const params = buildPrivateParams(method, b.params);
-      const res = await privateCall(method, params);
+      const res = await privateCall(method, params, 0, b.profile ? String(b.profile) : undefined);  // the bot can sign with any saved key
       if(method === "Trade") addRecentPair(params.pair);
       return ("return" in res) ? res["return"] : res;
     }

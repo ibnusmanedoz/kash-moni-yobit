@@ -132,8 +132,9 @@ class Config:
                 pass
             os.replace(tmp, self.path)
 
-    def profile(self):
-        return self.data["profiles"].get(self.data.get("active") or "")
+    def profile(self, name=None):
+        """The key profile in use, or a specific one by name (for the multi-key bot)."""
+        return self.data["profiles"].get(name if name else (self.data.get("active") or ""))
 
     def get(self, k):
         with self.lock:
@@ -142,13 +143,13 @@ class Config:
                 return p.get(k) if p else ("" if k == "key" else 0)
             return self.data.get(k)
 
-    def secret(self):
+    def secret(self, name=None):
         with self.lock:
-            return self.secrets.get(self.data.get("active") or "", "")
+            return self.secrets.get(name if name else (self.data.get("active") or ""), "")
 
-    def next_nonce(self):
+    def next_nonce(self, name=None):
         with self.lock:
-            p = self.profile()
+            p = self.profile(name)
             if not p:
                 raise ApiError("Add an API key in Settings first.")
             # another copy of the app may have used this key: never go backwards
@@ -176,9 +177,9 @@ class Config:
         except Exception:
             return 0
 
-    def bump_nonce_to(self, value):
+    def bump_nonce_to(self, value, name=None):
         with self.lock:
-            p = self.profile()
+            p = self.profile(name)
             if p and value > int(p.get("nonce") or 0):
                 p["nonce"] = value
                 self.save()
@@ -439,13 +440,15 @@ class YobitClient:
         return out
 
     # ---- trade API --------------------------------------------------------
-    def private(self, method, params, _retry=True):
-        key = (self.cfg.get("key") or "").strip()
-        secret = (self.cfg.secret() or "").strip()
+    def private(self, method, params, _retry=True, profile=None):
+        if profile and not self.cfg.profile(profile):
+            raise ApiError("No saved key called '%s'." % profile)
+        key = ((self.cfg.profile(profile) or {}).get("key") or "").strip()
+        secret = (self.cfg.secret(profile) or "").strip()
         if not key or not secret:
             raise ApiError("Add your API key and secret in Settings first.")
         with self.private_lock:
-            nonce = self.cfg.next_nonce()
+            nonce = self.cfg.next_nonce(profile)
             fields = [("method", method)]
             fields += [(k, str(v)) for k, v in params.items() if v not in (None, "")]
             fields.append(("nonce", str(nonce)))
@@ -477,7 +480,7 @@ class YobitClient:
             attempt = 0 if _retry is True else int(_retry)
             m = re.search(r"should send\D*(\d+)", err, re.I)
             nums = [int(m.group(1))] if m else [int(x) for x in re.findall(r"\d{4,}", err)]
-            cur = int(self.cfg.get("nonce") or 0)
+            cur = int((self.cfg.profile(profile) or {}).get("nonce") or 0)
             if nums and attempt == 0:
                 target = max(nums)
             elif attempt <= 1:
@@ -488,8 +491,8 @@ class YobitClient:
                 target = None
             if target is not None and target < MAX_NONCE - 10:
                 print("Nonce rejected by YoBit; jumping ahead to %d and retrying." % (target + 1))
-                self.cfg.bump_nonce_to(target)
-                return self.private(method, params, _retry=attempt + 1)
+                self.cfg.bump_nonce_to(target, profile)
+                return self.private(method, params, _retry=attempt + 1, profile=profile)
             raise ApiError(
                 "YoBit keeps rejecting this key's nonce (it was used by another app or "
                 "bot with very high numbers). Create a new API key on YoBit and add it "
@@ -743,7 +746,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/private":
             method = str(b.get("method", ""))
             params = build_private_params(method, b.get("params"), cfg)
-            res = cl.private(method, params)
+            prof = str(b.get("profile") or "") or None   # the bot can sign with any saved key
+            res = cl.private(method, params, profile=prof)
             if method == "Trade":
                 cfg.add_recent_pair(params["pair"])
             return res.get("return", res)
@@ -1205,6 +1209,20 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
   .mkpage{height:calc(100vh - 150px);border-radius:0;margin:-10px -10px 0;border-left:0;border-right:0}
   .mkhead{flex-wrap:wrap}
 }
+/* bot */
+.botgrid{grid-template-columns:minmax(0,1.5fr) minmax(300px,420px)}
+.bstep{display:flex;gap:12px;margin-bottom:16px}
+.bnum{width:24px;height:24px;border-radius:50%;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;color:var(--warn);flex:none;margin-top:1px}
+.bbody{flex:1;min-width:0}
+#botPool{max-width:460px}
+#botSpotPick .pairbtn{margin-top:2px}
+#botDir{max-width:460px;margin-bottom:0}
+.bottbl input.bpct{width:62px;padding:4px 6px;text-align:right}
+.bottbl tr.off td{opacity:.45}
+.bottbl .bnote{font-size:12px;white-space:normal;min-width:120px}
+.bottbl .btot td{border-top:1px solid var(--line);border-bottom:0}
+#botLog td{white-space:normal}
+@media (max-width:760px){.botgrid{grid-template-columns:minmax(0,1fr)}.botgrid .swapcol{order:0}#tab-bot .ig label{display:block}.bstep{gap:8px}}
 </style>
 </head>
 <body>
@@ -1223,6 +1241,7 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
     <button data-tab="defi"><svg viewBox="0 0 24 24"><path d="M12 3.5c3.2 4.2 6 7.2 6 10.7a6 6 0 0 1-12 0c0-3.5 2.8-6.5 6-10.7z"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5"/></svg><span>DeFi</span></button>
     <button data-tab="bridge"><svg viewBox="0 0 24 24"><path d="M3 16.5h18"/><path d="M5 16.5V13a7 7 0 0 1 14 0v3.5"/><path d="M9 16.5v-3M15 16.5v-3M12 16.5v-4"/></svg><span>Bridge</span></button>
     <button data-tab="orders"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/></svg><span>Orders</span></button>
+    <button data-tab="bot"><svg viewBox="0 0 24 24"><rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 4.5V8M9.5 13h.01M14.5 13h.01" stroke-width="2.4"/><path d="M2.5 13v2M21.5 13v2"/></svg><span>Bot</span></button>
     <button data-tab="wallet"><svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="13" rx="2.5"/><path d="M6 6.5l9-3 1 3"/><path d="M16 13h2.5"/></svg><span>Wallet</span></button>
     <button data-tab="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span></button>
   </nav>
@@ -1346,6 +1365,51 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
       <div id="bridgeCards" class="bridgecards"><div class="empty">Loading…</div></div>
     </div>
     <div class="swapcol"><div class="card" id="bridgeSwap"></div></div>
+  </div>
+</section>
+
+<!-- BOT -->
+<section class="tab" id="tab-bot">
+  <div class="grid-2 botgrid">
+    <div class="card">
+      <h2>Multi-key bot</h2>
+      <div class="bstep"><div class="bnum">1</div><div class="bbody">
+        <label>What to trade</label>
+        <div class="seg small" id="botKind"><button data-k="spot" class="n">Spot · Instant fill</button><button data-k="defi" class="n">DeFi / Bridge swap</button></div>
+        <div id="botSpotPick"><button class="pairbtn" id="botPairBtn"><span id="botPairTxt">Choose a pair</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></div>
+        <div id="botPoolPick" style="display:none"><select id="botPool"></select></div>
+      </div></div>
+      <div class="bstep"><div class="bnum">2</div><div class="bbody">
+        <label>Direction</label>
+        <div class="seg" id="botDir"></div>
+      </div></div>
+      <div class="bstep"><div class="bnum">3</div><div class="bbody">
+        <label>How much of each account's balance</label>
+        <div class="row" style="align-items:center">
+          <div class="ig" style="max-width:150px;margin:0"><input class="num" id="botPct" inputmode="decimal"><span class="u">%</span></div>
+          <div class="pct" style="margin:0;flex:1;min-width:200px">
+            <button class="btn sm" data-bp="25">25%</button><button class="btn sm" data-bp="50">50%</button><button class="btn sm" data-bp="75">75%</button><button class="btn sm" data-bp="100">100%</button>
+          </div>
+        </div>
+        <div class="row" id="botSlipRow" style="margin-top:8px;align-items:center">
+          <div class="ig" style="max-width:220px;margin:0"><label>Max price move</label><input class="num" id="botSlip" inputmode="decimal"><span class="u">%</span></div>
+          <span class="note" style="margin:0">Each key stops before paying more than this above the best price.</span>
+        </div>
+      </div></div>
+      <div class="bstep"><div class="bnum">4</div><div class="bbody">
+        <div class="labelrow"><label>API keys</label><button class="lnk" id="botReload">↻ Refresh balances</button></div>
+        <div id="botKeys"></div>
+      </div></div>
+      <div class="row" style="margin-top:6px">
+        <button class="btn primary" id="botRun" style="padding:11px 18px">Run</button>
+        <button class="btn" id="botStop" style="display:none">Stop after current key</button>
+      </div>
+      <div class="note">Orders go out one key after another. Before each key, the bot reads the order book again, so a key that comes later never pays more than your max price move. Anything left unfilled is cancelled straight away.</div>
+    </div>
+    <div class="swapcol"><div class="card">
+      <h2>Results <span class="sp"></span><span class="muted" id="botWhen" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
+      <div id="botLog"><div class="empty">Results appear here when the bot runs.</div></div>
+    </div></div>
   </div>
 </section>
 
@@ -1546,6 +1610,7 @@ function showTab(name){
   if(name==="markets"){ renderMkTabs("page"); renderMk("page"); loadAllTickers(); }
   if(name==="trade"){ renderAllMk(); if(window.innerWidth>=1200) loadAllTickers(); requestAnimationFrame(drawChart); }
   if(name==="orders"){ OR.refresh("full"); }
+  if(name==="bot"){ renderBot(); botLoadBalances(); if(BOT.kind==="spot") botLoadBook(); else loadPools().then(renderBot); }
 }
 
 // ---------- status / settings ----------
@@ -1761,7 +1826,8 @@ function renderMk(name){
   root.innerHTML = head + rows + more; root.scrollTop = st;
   root.querySelectorAll(".mkrow").forEach(r=>r.onclick=(e)=>{
     if(e.target.dataset.star){ e.stopPropagation(); toggleFav(e.target.dataset.star); renderAllMk(); updateFavBtn(); return; }
-    closePicker(); openPair(r.dataset.p);
+    const forBot = S.pickFor==="bot"; closePicker();
+    if(forBot) botSetPair(r.dataset.p); else openPair(r.dataset.p);
   });
   const mb = root.querySelector(".mkmore"); if(mb) mb.onclick = ()=>{ v.more = true; renderMk(name); };
 }
@@ -1778,7 +1844,7 @@ function openPicker(){
   renderMkTabs("picker"); renderMk("picker"); loadAllTickers();
   if(window.innerWidth > 760) setTimeout(()=>s.focus(), 30);
 }
-function closePicker(){ $("picker").classList.remove("on"); }
+function closePicker(){ $("picker").classList.remove("on"); S.pickFor = null; }
 $("pkClose").onclick = closePicker;
 $("picker").addEventListener("click", e=>{ if(e.target.id==="picker") closePicker(); });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape" && $("picker").classList.contains("on")) closePicker(); });
@@ -2181,7 +2247,7 @@ function ologAdd(o){
   const l = olog(), id = o.id && Number(o.id) ? String(o.id) : "local-"+Date.now();
   const filled = num(o.received), rem = num(o.remains);
   l.unshift({id, pair:o.pair, side:o.side, rate:String(o.rate), amount:String(o.amount), kind:o.kind, ts:Math.floor(Date.now()/1000),
-    prof:(S.status && S.status.active)||"", filled:String(filled), status: o.status!=null ? o.status : (rem>0 ? 0 : 1)});
+    prof:o.prof || (S.status && S.status.active)||"", filled:String(filled), status: o.status!=null ? o.status : (rem>0 ? 0 : 1)});
   ologSave(l);
 }
 function myOlog(){ const prof = (S.status && S.status.active)||""; return olog().filter(o=>!o.prof || o.prof===prof); }
@@ -2724,6 +2790,201 @@ $("wdBtn").onclick = async ()=>{
     $("wdAmt").value=""; $("wdAddr").value=""; $("wdAddr2").value=""; updateWdCalc(); loadBalances(true); renderWalletHist(); }
   catch(e){ toast(e.message, "err"); }
 };
+
+// =====================================================================
+// MULTI-KEY BOT: the same Instant-fill trade or DeFi swap on several saved
+// API keys, each sized as a % of that account's own balance, run one key
+// after another with a fresh look at the order book before each key.
+// =====================================================================
+const BOT = { kind: load("bot_kind")==="defi" ? "defi" : "spot", pair: load("bot_pair")||"", pool: load("bot_pool")||"",
+  side: load("bot_side")==="sell" ? "sell" : "buy", pay: load("bot_pay")||"", pct: load("bot_pct")||"50", slip: load("slip")||"3",
+  sel: (()=>{ try{ return JSON.parse(load("bot_sel")||"{}"); }catch(e){ return {}; } })(), pcts:{}, bal:{}, loading:false,
+  running:false, stop:false, book:null, results:null };
+const privAs = (prof, method, params)=> call("/api/private", {method, params:params||{}, profile:prof});
+const sleep = (ms)=> new Promise(r=>setTimeout(r, ms));
+function botKeys(){ return ((S.status && S.status.profiles)||[]); }
+function botSpend(){ if(BOT.kind==="spot"){ if(!BOT.pair) return ""; const [b,q] = splitPair(BOT.pair); return BOT.side==="buy" ? q : b; } return BOT.pay; }
+function botGet(){ if(BOT.kind==="spot"){ if(!BOT.pair) return ""; const [b,q] = splitPair(BOT.pair); return BOT.side==="buy" ? b : q; }
+  if(!BOT.pool) return ""; const [a,b] = splitPair(BOT.pool); return BOT.pay===a ? b : a; }
+function coinText(c, algo){ const up = String(c||"").toUpperCase(), net = algo && NET_RE.test(algo) ? algo.toUpperCase() : "";
+  const name = net && up.length > net.length && up.endsWith(net) ? up.slice(0,-net.length) : up; return name + (net ? " ("+net+")" : ""); }
+function poolAlgo(c){ const p = S.pools[BOT.pool]||{}, [a] = splitPair(BOT.pool||"_"); return c===a ? p.algo1 : p.algo2; }
+function botSave(){ store("bot_kind", BOT.kind); store("bot_pair", BOT.pair); store("bot_pool", BOT.pool); store("bot_side", BOT.side);
+  store("bot_pay", BOT.pay); store("bot_pct", BOT.pct); store("slip", BOT.slip); store("bot_sel", JSON.stringify(BOT.sel)); }
+function botSelected(){ return botKeys().filter(k=>BOT.sel[k.name]!==false && k.secret_set); }
+function botPctOf(name){ const v = BOT.pcts[name]; return num(v!=null && v!=="" ? v : BOT.pct); }
+
+// ---- inputs ----
+document.querySelectorAll("#botKind button").forEach(b=>b.onclick=()=>{ BOT.kind = b.dataset.k; botSave();
+  if(BOT.kind==="defi") loadPools().then(renderBot); renderBot(); });
+$("botPairBtn").onclick = ()=>{ S.pickFor = "bot"; openPicker(); };
+function botSetPair(p){ BOT.pair = p; botSave(); BOT.book = null; renderBot(); botLoadBook(); }
+$("botPool").onchange = ()=>{ BOT.pool = $("botPool").value; BOT.pay = splitPair(BOT.pool)[1]; botSave(); renderBot(); };
+$("botPct").value = BOT.pct; $("botSlip").value = BOT.slip;
+$("botPct").addEventListener("input", ()=>{ BOT.pct = $("botPct").value; botSave(); renderBotKeys(); });
+$("botSlip").addEventListener("input", ()=>{ BOT.slip = $("botSlip").value; botSave(); renderBotKeys(); });
+document.querySelectorAll("[data-bp]").forEach(b=>b.onclick=()=>{ BOT.pct = b.dataset.bp; $("botPct").value = BOT.pct; BOT.pcts = {}; botSave(); renderBotKeys(); });
+$("botReload").onclick = ()=>botLoadBalances(true);
+$("botRun").onclick = botRun;
+$("botStop").onclick = ()=>{ BOT.stop = true; $("botStop").disabled = true; $("botStop").textContent = "Stopping…"; };
+
+async function botLoadBook(){
+  if(BOT.kind!=="spot" || !BOT.pair) return;
+  try{ const d = await pub("depth", BOT.pair, 2000); BOT.book = d[BOT.pair] || {asks:[], bids:[]}; renderBotKeys(); }catch(e){}
+}
+async function botLoadBalances(force){
+  if(BOT.loading) return; BOT.loading = true;
+  try{
+    for(const k of botKeys()){
+      if(!k.secret_set){ BOT.bal[k.name] = {err:"secret missing — add it in Settings"}; continue; }
+      if(!force && BOT.bal[k.name] && BOT.bal[k.name].at > Date.now()-60000) continue;
+      BOT.bal[k.name] = Object.assign({}, BOT.bal[k.name]||{}, {loading:true}); renderBotKeys();
+      try{ const r = await privAs(k.name, "getInfo"); BOT.bal[k.name] = {funds:r.funds||{}, at:Date.now()}; }
+      catch(e){ BOT.bal[k.name] = {err:e.message, at:Date.now()}; }
+      renderBotKeys();
+    }
+  } finally { BOT.loading = false; renderBotKeys(); }
+}
+
+// ---- preview: simulate the keys one after another on the same order book ----
+function cloneSide(lv){ return (lv||[]).map(r=>[r[0], num(r[1])]); }
+function consume(lv, amount){ let left = amount; while(left>1e-12 && lv.length){ const take = Math.min(left, lv[0][1]); lv[0][1] -= take; left -= take; if(lv[0][1] <= 1e-12) lv.shift(); } }
+function botPreview(){
+  const rows = [], spend = botSpend(), get = botGet();
+  const fee = BOT.kind==="spot" ? num((S.pairs[BOT.pair]||{}).fee || 0.2) : num((S.pools[BOT.pool]||{}).fee)*100;
+  const book = BOT.kind==="spot" && BOT.book ? {asks:cloneSide(BOT.book.asks), bids:cloneSide(BOT.book.bids)} : null;
+  const minAmt = BOT.kind==="spot" ? num((S.pairs[BOT.pair]||{}).min_amount) : 0;
+  for(const k of botKeys()){
+    const b = BOT.bal[k.name]||{}, on = BOT.sel[k.name]!==false && k.secret_set;
+    const avail = b.funds ? num(b.funds[spend]) : null, pct = botPctOf(k.name);
+    const budget = avail!=null ? floorTo(avail*Math.min(100,Math.max(0,pct))/100, 8) : null;
+    let est = null, note = "";
+    if(!k.secret_set) note = "secret missing";
+    else if(b.err) note = b.err;
+    else if(avail==null) note = b.loading ? "loading…" : "";
+    else if(!(budget>0)) note = "no "+spend.toUpperCase()+" balance";
+    else if(BOT.kind==="spot" && book && on){
+      const plan = planSweep(BOT.side, budget, book, Math.max(0.1, num(BOT.slip)||3), fee);
+      if(!plan) note = "no orders within max price move";
+      else { est = plan.receive; if(minAmt && plan.amount < minAmt) note = "below pair minimum "+fmt(minAmt);
+        else { consume(BOT.side==="buy" ? book.asks : book.bids, plan.amount); if(plan.bookShort) note = "book runs short — partial"; } }
+    } else if(BOT.kind==="defi" && on){
+      const p = S.pools[BOT.pool]; if(p){ const [a] = splitPair(BOT.pool); est = (BOT.pay===a ? budget*num(p.price1) : budget/Math.max(num(p.price1),1e-18))*(1-num(p.fee)); }
+    }
+    rows.push({k, on, avail, pct, budget, est, note});
+  }
+  return rows;
+}
+function renderBot(){
+  document.querySelectorAll("#botKind button").forEach(b=>b.classList.toggle("on", b.dataset.k===BOT.kind));
+  $("botSpotPick").style.display = BOT.kind==="spot" ? "" : "none";
+  $("botPoolPick").style.display = BOT.kind==="defi" ? "" : "none";
+  $("botSlipRow").style.display = BOT.kind==="spot" ? "" : "none";
+  if(BOT.kind==="spot"){
+    const [b,q] = BOT.pair ? splitPair(BOT.pair).map(x=>x.toUpperCase()) : ["",""];
+    $("botPairTxt").innerHTML = BOT.pair ? esc(b)+" <span class='q'>/ "+esc(q)+"</span>" : "Choose a pair";
+    $("botDir").innerHTML = BOT.pair ? "<button class='b"+(BOT.side==="buy"?" on":"")+"' data-d='buy'>Buy "+esc(b)+"</button><button class='s"+(BOT.side==="sell"?" on":"")+"' data-d='sell'>Sell "+esc(b)+"</button>"
+      : "<span class='muted' style='padding:6px'>Choose a pair first</span>";
+    $("botDir").querySelectorAll("[data-d]").forEach(x=>x.onclick=()=>{ BOT.side = x.dataset.d; botSave(); renderBot(); });
+  } else {
+    const names = Object.keys(S.pools).sort((a,b)=>(isBridge(b)-isBridge(a)) || a.localeCompare(b));
+    if(BOT.pool && !S.pools[BOT.pool] && names.length) BOT.pool = "";
+    if(!BOT.pool && names.length){ BOT.pool = names[0]; BOT.pay = splitPair(BOT.pool)[1]; }
+    $("botPool").innerHTML = names.length ? names.map(n=>{ const p = S.pools[n], [a,b] = splitPair(n);
+      return "<option value='"+esc(n)+"'"+(n===BOT.pool?" selected":"")+">"+(isBridge(n)?"Bridge · ":"DeFi · ")+esc(coinText(a,p.algo1))+" ⇄ "+esc(coinText(b,p.algo2))+"</option>"; }).join("")
+      : "<option>Loading pools…</option>";
+    if(BOT.pool){ const [a,b] = splitPair(BOT.pool); if(BOT.pay!==a && BOT.pay!==b) BOT.pay = b;
+      $("botDir").innerHTML = [[b,a],[a,b]].map(([x,y])=>"<button class='n"+(BOT.pay===x?" on":"")+"' data-pay='"+esc(x)+"'>"+esc(coinText(x,poolAlgo(x)))+" → "+esc(coinText(y,poolAlgo(y)))+"</button>").join("");
+      $("botDir").querySelectorAll("[data-pay]").forEach(x=>x.onclick=()=>{ BOT.pay = x.dataset.pay; botSave(); renderBot(); }); }
+    else $("botDir").innerHTML = "<span class='muted' style='padding:6px'>Loading pools…</span>";
+  }
+  renderBotKeys();
+}
+function renderBotKeys(){
+  const keys = botKeys(), spend = botSpend().toUpperCase(), get = botGet().toUpperCase();
+  if(!keys.length){ $("botKeys").innerHTML = "<div class='empty'>Add your API keys in Settings first.</div>"; $("botRun").disabled = true; return; }
+  const rows = botPreview(); let tot = 0, totEst = 0, n = 0;
+  $("botKeys").innerHTML = "<div class='oscroll'><table class='bottbl'><thead><tr><th></th><th>Key</th><th class='r'>Available"+(spend?" ("+esc(spend)+")":"")+"</th><th class='r'>%</th><th class='r'>Will spend</th><th class='r'>≈ Get"+(get?" ("+esc(get)+")":"")+"</th><th></th></tr></thead>"+
+    rows.map(r=>{ const ok = r.on && r.budget>0 && r.est!=null && !/minimum|no orders|missing|no /.test(r.note);
+      if(ok){ tot += r.budget; totEst += r.est; n++; }
+      return "<tr class='"+(r.on?"":"off")+"'><td><input type='checkbox' data-bk='"+esc(r.k.name)+"'"+(r.on?" checked":"")+(r.k.secret_set?"":" disabled")+"></td>"+
+        "<td class='t'><b>"+esc(r.k.name)+"</b>"+(r.k.name===S.status.active?" <span class='tag'>in use</span>":"")+"</td>"+
+        "<td class='r'>"+(r.avail!=null ? fmt(r.avail) : "<span class='muted'>–</span>")+"</td>"+
+        "<td class='r'><input class='num bpct' data-bpk='"+esc(r.k.name)+"' inputmode='decimal' value='"+esc(BOT.pcts[r.k.name]!=null?BOT.pcts[r.k.name]:"")+"' placeholder='"+esc(BOT.pct)+"'></td>"+
+        "<td class='r'>"+(r.budget>0 ? fmt(r.budget) : "–")+"</td><td class='r up'>"+(r.est!=null && r.on ? fmt(r.est) : "–")+"</td>"+
+        "<td class='t bnote "+(ok?"":"warn")+"'>"+esc(r.note)+"</td></tr>"; }).join("")+
+    "<tr class='btot'><td></td><td class='t'><b>Total</b></td><td></td><td></td><td class='r'><b>"+(tot?fmt(tot)+" "+esc(spend):"–")+"</b></td><td class='r up'><b>"+(totEst?"≈ "+fmt(totEst)+" "+esc(get):"–")+"</b></td><td></td></tr></table></div>"+
+    (BOT.kind==="spot" ? "<div class='note'>The estimate plays the keys one after another on today's order book, so later keys see the prices left after earlier ones.</div>" : "<div class='note'>Estimate from the pool price; each key gets an exact quote from YoBit when it runs.</div>");
+  $("botKeys").querySelectorAll("[data-bk]").forEach(c=>c.onchange=()=>{ BOT.sel[c.dataset.bk] = c.checked; botSave(); renderBotKeys(); });
+  $("botKeys").querySelectorAll("[data-bpk]").forEach(i=>i.onchange=()=>{ const v = i.value.trim(); if(v==="") delete BOT.pcts[i.dataset.bpk]; else BOT.pcts[i.dataset.bpk] = v; renderBotKeys(); });
+  $("botRun").disabled = BOT.running || !n;
+  $("botRun").textContent = BOT.running ? "Running…" : "Run on "+n+" key"+(n===1?"":"s");
+}
+
+// ---- run ----
+function botResultRow(name, status, detail, cls){
+  BOT.results = BOT.results || {}; BOT.results[name] = {status, detail, cls};
+  $("botLog").innerHTML = "<table><tbody>"+Object.entries(BOT.results).map(([k,r])=>"<tr><td class='t'><b>"+esc(k)+"</b></td><td class='t "+(r.cls||"")+"'>"+esc(r.status)+"</td><td class='t muted' style='white-space:normal'>"+r.detail+"</td></tr>").join("")+"</tbody></table>";
+}
+async function botRun(){
+  if(BOT.running) return;
+  if(BOT.kind==="spot" && !BOT.pair){ toast("Choose a pair first", "err"); return; }
+  if(BOT.kind==="defi" && !BOT.pool){ toast("Choose a pool first", "err"); return; }
+  await botLoadBalances(true); if(BOT.kind==="spot") await botLoadBook();
+  const rows = botPreview().filter(r=>r.on && r.budget>0 && r.est!=null && !/minimum|no orders|missing|no /.test(r.note));
+  if(!rows.length){ toast("Nothing to run — check balances and the keys you selected", "err"); return; }
+  const spend = botSpend().toUpperCase(), get = botGet().toUpperCase();
+  const what = BOT.kind==="spot" ? (BOT.side==="buy" ? "Buy " : "Sell ")+splitPair(BOT.pair)[0].toUpperCase()+" on "+prettyPair(BOT.pair)+" (Instant fill, max move "+esc(BOT.slip)+"%)"
+                                 : "Swap "+coinText(BOT.pay, poolAlgo(BOT.pay))+" → "+coinText(botGet(), poolAlgo(botGet()));
+  const html = "<p style='margin-top:0'>"+esc(what)+"</p><table><thead><tr><th>Key</th><th class='r'>Spend</th><th class='r'>≈ Get</th></tr></thead>"+
+    rows.map(r=>"<tr><td class='t'>"+esc(r.k.name)+"</td><td class='r'>"+fmt(r.budget)+" "+esc(spend)+"</td><td class='r up'>"+fmt(r.est)+" "+esc(get)+"</td></tr>").join("")+"</table>"+
+    "<div class='note'>Sent from each key one after another. Unfilled parts are cancelled. You can stop between keys.</div>";
+  if(!await confirmBox("Run on "+rows.length+" key"+(rows.length===1?"":"s")+"?", html, "Run now", BOT.kind==="spot" ? (BOT.side==="buy"?"buy":"sell") : "primary")) return;
+  BOT.running = true; BOT.stop = false; BOT.results = {}; renderBotKeys();
+  $("botStop").style.display = ""; $("botStop").disabled = false; $("botStop").textContent = "Stop after current key";
+  $("botWhen").textContent = new Date().toLocaleTimeString();
+  rows.forEach(r=>botResultRow(r.k.name, "waiting", "", "muted"));
+  let i = 0;
+  for(const r of rows){
+    const name = r.k.name;
+    if(BOT.stop){ botResultRow(name, "stopped", "Not run — you pressed Stop.", "muted"); continue; }
+    botResultRow(name, "running…", "", "warn");
+    try{
+      const info = await privAs(name, "getInfo"); const avail = num((info.funds||{})[botSpend()]);
+      BOT.bal[name] = {funds:info.funds||{}, at:Date.now()};
+      const budget = floorTo(avail*Math.min(100,Math.max(0,botPctOf(name)))/100, 8);
+      if(!(budget>0)){ botResultRow(name, "skipped", "No "+esc(spend)+" available.", "muted"); continue; }
+      if(BOT.kind==="spot"){
+        const [B,Q] = splitPair(BOT.pair).map(x=>x.toUpperCase()), m = S.pairs[BOT.pair]||{};
+        const d = await pub("depth", BOT.pair, 2000 - (i++)); const book = d[BOT.pair] || {asks:[], bids:[]};   // fresh book for every key
+        const plan = planSweep(BOT.side, budget, book, Math.max(0.1, num(BOT.slip)||3), num(m.fee||0.2));
+        if(!plan){ botResultRow(name, "skipped", "No orders left within the "+esc(BOT.slip)+"% max price move.", "muted"); continue; }
+        if(m.min_amount && plan.amount < num(m.min_amount)){ botResultRow(name, "skipped", "Below the pair minimum of "+fmt(m.min_amount)+" "+esc(B)+".", "muted"); continue; }
+        const t = await privAs(name, "Trade", {pair:BOT.pair, type:BOT.side, rate:String(plan.price), amount:fmt(plan.amount)});
+        let left = "", status = 1;
+        if(num(t.remains)>0 && t.order_id){
+          try{ await privAs(name, "CancelOrder", {order_id:String(t.order_id)}); left = " · unfilled "+fmt(t.remains)+" "+esc(B)+" cancelled"; status = 3; }
+          catch(e){ left = " · <span class='down'>couldn't cancel leftover "+fmt(t.remains)+" "+esc(B)+": "+esc(e.message)+"</span>"; status = 0; }
+        }
+        ologAdd({id:t.order_id, pair:BOT.pair, side:BOT.side, rate:String(plan.price), amount:fmt(plan.amount), kind:"instant", received:t.received, remains:t.remains, status, prof:name});
+        botResultRow(name, "done", (BOT.side==="buy" ? "Bought " : "Sold ")+"<b>"+fmt(t.received)+" "+esc(B)+"</b> · avg ≈ "+fmt(plan.avg)+" "+esc(Q)+" · "+plan.levels+" order"+(plan.levels>1?"s":"")+left, "up");
+      } else {
+        const s = await privAs(name, "DefiSwap", {pool:BOT.pool, PayCurrency:BOT.pay, PayAmount:fmt(budget)});
+        const inf = s.info || {};
+        hlogAdd("slog", {kind:isBridge(BOT.pool)?"Bridge":"DeFi", pool:BOT.pool, pay:String(inf.pay_currency||BOT.pay).toLowerCase(), pay_amount:String(inf.pay_amount||budget),
+          get:String(inf.get_currency||botGet()).toLowerCase(), get_amount:String(inf.get_amount||""), fee:String(inf.fee_total||""), fee_cur:String(inf.fee_total_currency||"").toLowerCase(),
+          price:String(inf.price_of_swap||""), prof:name});
+        botResultRow(name, "done", "Paid "+fmt(inf.pay_amount||budget)+" "+esc(spend)+" → got <b>"+fmt(inf.get_amount)+" "+esc(get)+"</b>"+(inf.fee_total?" · fee "+fmt(inf.fee_total)+" "+esc(String(inf.fee_total_currency||"").toUpperCase()):""), "up");
+      }
+    }catch(e){ botResultRow(name, "error", esc(e.message), "down"); }
+    await sleep(400);
+  }
+  BOT.running = false; $("botStop").style.display = "none";
+  toast("Bot finished", "ok");
+  botLoadBalances(true); if(BOT.kind==="spot") botLoadBook(); else loadPools(true);
+  if(S.status.key_set){ loadBalances(true); OR.refresh("quick"); }
+  renderWalletHist();
+}
 
 // ---------- wallet history ----------
 // YoBit's API has no deposit, withdrawal or DeFi history, so the app keeps its own
