@@ -377,6 +377,7 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
 .bottbl .bnote{font-size:12px;white-space:normal;min-width:120px}
 .bottbl .btot td{border-top:1px solid var(--line);border-bottom:0}
 #botLog td{white-space:normal}
+.waddr{font-family:var(--mono);font-size:11.5px;margin-right:4px}
 @media (max-width:760px){.botgrid{grid-template-columns:minmax(0,1fr)}.botgrid .swapcol{order:0}#tab-bot .ig label{display:block}.bstep{gap:8px}}
 </style>
 </head>
@@ -530,16 +531,17 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
       <h2>Multi-key bot</h2>
       <div class="bstep"><div class="bnum">1</div><div class="bbody">
         <label>What to trade</label>
-        <div class="seg small" id="botKind"><button data-k="spot" class="n">Spot · Instant fill</button><button data-k="defi" class="n">DeFi / Bridge swap</button></div>
+        <div class="seg small" id="botKind"><button data-k="spot" class="n">Spot · Instant fill</button><button data-k="defi" class="n">DeFi / Bridge</button><button data-k="wd" class="n">Batch withdraw</button></div>
         <div id="botSpotPick"><button class="pairbtn" id="botPairBtn"><span id="botPairTxt">Choose a pair</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></div>
         <div id="botPoolPick" style="display:none"><select id="botPool"></select></div>
+        <div id="botCoinPick" style="display:none"><input id="botCoin" list="coinlist" placeholder="Coin to withdraw, e.g. USDTTRC20" spellcheck="false" autocomplete="off" style="max-width:320px"></div>
       </div></div>
-      <div class="bstep"><div class="bnum">2</div><div class="bbody">
+      <div class="bstep" id="botStepDir"><div class="bnum">2</div><div class="bbody">
         <label>Direction</label>
         <div class="seg" id="botDir"></div>
       </div></div>
       <div class="bstep"><div class="bnum">3</div><div class="bbody">
-        <label>How much of each account's balance</label>
+        <label id="botPctLbl">How much of each account's balance</label>
         <div class="row" style="align-items:center">
           <div class="ig" style="max-width:150px;margin:0"><input class="num" id="botPct" inputmode="decimal"><span class="u">%</span></div>
           <div class="pct" style="margin:0;flex:1;min-width:200px">
@@ -559,7 +561,7 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
         <button class="btn primary" id="botRun" style="padding:11px 18px">Run</button>
         <button class="btn" id="botStop" style="display:none">Stop after current key</button>
       </div>
-      <div class="note">Orders go out one key after another. Before each key, the bot reads the order book again, so a key that comes later never pays more than your max price move. Anything left unfilled is cancelled straight away.</div>
+      <div class="note" id="botFootNote">Orders go out one key after another. Before each key, the bot reads the order book again, so a key that comes later never pays more than your max price move. Anything left unfilled is cancelled straight away.</div>
     </div>
     <div class="swapcol"><div class="card">
       <h2>Results <span class="sp"></span><span class="muted" id="botWhen" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
@@ -1951,21 +1953,21 @@ $("wdBtn").onclick = async ()=>{
 // API keys, each sized as a % of that account's own balance, run one key
 // after another with a fresh look at the order book before each key.
 // =====================================================================
-const BOT = { kind: load("bot_kind")==="defi" ? "defi" : "spot", pair: load("bot_pair")||"", pool: load("bot_pool")||"",
+const BOT = { kind: ["defi","wd"].indexOf(load("bot_kind"))>=0 ? load("bot_kind") : "spot", coin: load("bot_coin")||"", pair: load("bot_pair")||"", pool: load("bot_pool")||"",
   side: load("bot_side")==="sell" ? "sell" : "buy", pay: load("bot_pay")||"", pct: load("bot_pct")||"50", slip: load("slip")||"3",
   sel: (()=>{ try{ return JSON.parse(load("bot_sel")||"{}"); }catch(e){ return {}; } })(), pcts:{}, bal:{}, loading:false,
   running:false, stop:false, book:null, results:null };
 const privAs = (prof, method, params)=> call("/api/private", {method, params:params||{}, profile:prof});
 const sleep = (ms)=> new Promise(r=>setTimeout(r, ms));
 function botKeys(){ return ((S.status && S.status.profiles)||[]); }
-function botSpend(){ if(BOT.kind==="spot"){ if(!BOT.pair) return ""; const [b,q] = splitPair(BOT.pair); return BOT.side==="buy" ? q : b; } return BOT.pay; }
-function botGet(){ if(BOT.kind==="spot"){ if(!BOT.pair) return ""; const [b,q] = splitPair(BOT.pair); return BOT.side==="buy" ? b : q; }
+function botSpend(){ if(BOT.kind==="wd") return BOT.coin.toLowerCase(); if(BOT.kind==="spot"){ if(!BOT.pair) return ""; const [b,q] = splitPair(BOT.pair); return BOT.side==="buy" ? q : b; } return BOT.pay; }
+function botGet(){ if(BOT.kind==="wd") return BOT.coin.toLowerCase(); if(BOT.kind==="spot"){ if(!BOT.pair) return ""; const [b,q] = splitPair(BOT.pair); return BOT.side==="buy" ? b : q; }
   if(!BOT.pool) return ""; const [a,b] = splitPair(BOT.pool); return BOT.pay===a ? b : a; }
 function coinText(c, algo){ const up = String(c||"").toUpperCase(), net = algo && NET_RE.test(algo) ? algo.toUpperCase() : "";
   const name = net && up.length > net.length && up.endsWith(net) ? up.slice(0,-net.length) : up; return name + (net ? " ("+net+")" : ""); }
 function poolAlgo(c){ const p = S.pools[BOT.pool]||{}, [a] = splitPair(BOT.pool||"_"); return c===a ? p.algo1 : p.algo2; }
 function botSave(){ store("bot_kind", BOT.kind); store("bot_pair", BOT.pair); store("bot_pool", BOT.pool); store("bot_side", BOT.side);
-  store("bot_pay", BOT.pay); store("bot_pct", BOT.pct); store("slip", BOT.slip); store("bot_sel", JSON.stringify(BOT.sel)); }
+  store("bot_pay", BOT.pay); store("bot_pct", BOT.pct); store("bot_coin", BOT.coin); store("slip", BOT.slip); store("bot_sel", JSON.stringify(BOT.sel)); }
 function botSelected(){ return botKeys().filter(k=>BOT.sel[k.name]!==false && k.secret_set); }
 function botPctOf(name){ const v = BOT.pcts[name]; return num(v!=null && v!=="" ? v : BOT.pct); }
 
@@ -1974,6 +1976,25 @@ document.querySelectorAll("#botKind button").forEach(b=>b.onclick=()=>{ BOT.kind
   if(BOT.kind==="defi") loadPools().then(renderBot); renderBot(); });
 $("botPairBtn").onclick = ()=>{ S.pickFor = "bot"; openPicker(); };
 function botSetPair(p){ BOT.pair = p; botSave(); BOT.book = null; renderBot(); botLoadBook(); }
+$("botCoin").value = BOT.coin;
+$("botCoin").addEventListener("input", ()=>{ BOT.coin = $("botCoin").value.trim().toUpperCase(); botSave(); renderBotKeys(); });
+// saved withdrawal address per key and coin (kept on this device)
+function wdAddrs(){ try{ return JSON.parse(load("wd_addr")||"{}"); }catch(e){ return {}; } }
+function wdAddrOf(prof, coin){ return ((wdAddrs()[prof]||{})[coinKey(coin)]) || ""; }
+async function wdEditAddr(prof){
+  const coin = BOT.coin; if(!coin){ toast("Choose the coin first", "err"); return; }
+  const cur = wdAddrOf(prof, coin);
+  const ok = await confirmBox(coin+" address for “"+prof+"”",
+    "<label>Destination address</label><input class='num' id='wdA1' value='"+esc(cur)+"' spellcheck='false' autocomplete='off'>"+
+    "<label style='margin-top:10px'>Type or paste it again</label><input class='num' id='wdA2' value='"+esc(cur)+"' spellcheck='false' autocomplete='off'>"+
+    "<div class='note'>Saved on this device for this key and coin only. Leave both empty to remove it. Make sure it is on the network YoBit uses for "+esc(coin)+".</div>", "Save address");
+  if(!ok) return;
+  const a1 = $("wdA1").value.trim(), a2 = $("wdA2").value.trim();
+  if(a1!==a2){ toast("The two addresses don't match — not saved", "err"); return; }
+  if(a1 && (a1.length>200 || /\s/.test(a1))){ toast("That address looks invalid", "err"); return; }
+  const all = wdAddrs(); all[prof] = all[prof]||{}; if(a1) all[prof][coinKey(coin)] = a1; else delete all[prof][coinKey(coin)];
+  store("wd_addr", JSON.stringify(all)); renderBotKeys(); toast(a1 ? "Address saved for "+prof : "Address removed", "ok");
+}
 $("botPool").onchange = ()=>{ BOT.pool = $("botPool").value; BOT.pay = splitPair(BOT.pool)[1]; botSave(); renderBot(); };
 $("botPct").value = BOT.pct; $("botSlip").value = BOT.slip;
 $("botPct").addEventListener("input", ()=>{ BOT.pct = $("botPct").value; botSave(); renderBotKeys(); });
@@ -2012,12 +2033,18 @@ function botPreview(){
   for(const k of botKeys()){
     const b = BOT.bal[k.name]||{}, on = BOT.sel[k.name]!==false && k.secret_set;
     const avail = b.funds ? num(b.funds[spend]) : null, pct = botPctOf(k.name);
-    const budget = avail!=null ? floorTo(avail*Math.min(100,Math.max(0,pct))/100, 8) : null;
+    let budget = avail!=null ? floorTo(avail*Math.min(100,Math.max(0,pct))/100, 8) : null;
     let est = null, note = "";
     if(!k.secret_set) note = "secret missing";
     else if(b.err) note = b.err;
     else if(avail==null) note = b.loading ? "loading…" : "";
     else if(!(budget>0)) note = "no "+spend.toUpperCase()+" balance";
+    else if(BOT.kind==="wd"){
+      const fee = wdFee(BOT.coin), addr = wdAddrOf(k.name, BOT.coin);
+      if(!addr) note = "add an address";
+      else if(fee!=null && budget<=fee) note = "less than the "+fmt(fee)+" fee";
+      else { est = fee!=null ? budget-fee : budget; if(fee==null) note = "fee unknown — YoBit takes it from the amount"; }
+    }
     else if(BOT.kind==="spot" && book && on){
       const plan = planSweep(BOT.side, budget, book, Math.max(0.1, num(BOT.slip)||3), fee);
       if(!plan) note = "no orders within max price move";
@@ -2026,6 +2053,7 @@ function botPreview(){
     } else if(BOT.kind==="defi" && on){
       const p = S.pools[BOT.pool]; if(p){ const [a] = splitPair(BOT.pool); est = (BOT.pay===a ? budget*num(p.price1) : budget/Math.max(num(p.price1),1e-18))*(1-num(p.fee)); }
     }
+    if(BOT.kind==="wd" && budget>0 && num(pct)>=100 && b.funds) budget = b.funds[spend];   // Max: exact balance, fee included
     rows.push({k, on, avail, pct, budget, est, note});
   }
   return rows;
@@ -2034,7 +2062,15 @@ function renderBot(){
   document.querySelectorAll("#botKind button").forEach(b=>b.classList.toggle("on", b.dataset.k===BOT.kind));
   $("botSpotPick").style.display = BOT.kind==="spot" ? "" : "none";
   $("botPoolPick").style.display = BOT.kind==="defi" ? "" : "none";
+  $("botCoinPick").style.display = BOT.kind==="wd" ? "" : "none";
+  $("botStepDir").style.display = BOT.kind==="wd" ? "none" : "";
   $("botSlipRow").style.display = BOT.kind==="spot" ? "" : "none";
+  $("botPctLbl").textContent = BOT.kind==="wd" ? "How much of each account's balance (100% = Max: everything, fee taken from it)" : "How much of each account's balance";
+  let n = 0; document.querySelectorAll("#tab-bot .bstep").forEach(st=>{ if(st.style.display!=="none") st.querySelector(".bnum").textContent = ++n; });
+  $("botFootNote").textContent = BOT.kind==="wd"
+    ? "Withdrawals go out one key after another, each to that key's own saved address. You can stop between keys. YoBit's API doesn't report when a withdrawal completes — check each account's history on YoBit."
+    : "Orders go out one key after another. Before each key, the bot reads the order book again, so a key that comes later never pays more than your max price move. Anything left unfilled is cancelled straight away.";
+  if(BOT.kind==="wd"){ renderBotKeys(); return; }
   if(BOT.kind==="spot"){
     const [b,q] = BOT.pair ? splitPair(BOT.pair).map(x=>x.toUpperCase()) : ["",""];
     $("botPairTxt").innerHTML = BOT.pair ? esc(b)+" <span class='q'>/ "+esc(q)+"</span>" : "Choose a pair";
@@ -2058,22 +2094,28 @@ function renderBot(){
 function renderBotKeys(){
   const keys = botKeys(), spend = botSpend().toUpperCase(), get = botGet().toUpperCase();
   if(!keys.length){ $("botKeys").innerHTML = "<div class='empty'>Add your API keys in Settings first.</div>"; $("botRun").disabled = true; return; }
+  if(BOT.kind==="wd" && !S.status.withdrawals_enabled){
+    $("botKeys").innerHTML = "<div class='warnbox'>Withdrawals are switched off. Turn them on in <b>Settings → Withdrawals</b> to use batch withdraw. Each key also needs the <b>withdrawals</b> permission on YoBit.</div>";
+    $("botRun").disabled = true; $("botRun").textContent = "Run"; return; }
+  if(BOT.kind==="wd" && !BOT.coin){ $("botKeys").innerHTML = "<div class='empty'>Choose the coin to withdraw first.</div>"; $("botRun").disabled = true; return; }
   const rows = botPreview(); let tot = 0, totEst = 0, n = 0;
   $("botKeys").innerHTML = "<div class='oscroll'><table class='bottbl'><thead><tr><th></th><th>Key</th><th class='r'>Available"+(spend?" ("+esc(spend)+")":"")+"</th><th class='r'>%</th><th class='r'>Will spend</th><th class='r'>≈ Get"+(get?" ("+esc(get)+")":"")+"</th><th></th></tr></thead>"+
-    rows.map(r=>{ const ok = r.on && r.budget>0 && r.est!=null && !/minimum|no orders|missing|no /.test(r.note);
-      if(ok){ tot += r.budget; totEst += r.est; n++; }
+    rows.map(r=>{ const ok = r.on && r.budget>0 && r.est!=null && !/minimum|no orders|missing|no |add an address|less than/.test(r.note);
+      if(ok){ tot += num(r.budget); totEst += num(r.est); n++; }
       return "<tr class='"+(r.on?"":"off")+"'><td><input type='checkbox' data-bk='"+esc(r.k.name)+"'"+(r.on?" checked":"")+(r.k.secret_set?"":" disabled")+"></td>"+
         "<td class='t'><b>"+esc(r.k.name)+"</b>"+(r.k.name===S.status.active?" <span class='tag'>in use</span>":"")+"</td>"+
         "<td class='r'>"+(r.avail!=null ? fmt(r.avail) : "<span class='muted'>–</span>")+"</td>"+
         "<td class='r'><input class='num bpct' data-bpk='"+esc(r.k.name)+"' inputmode='decimal' value='"+esc(BOT.pcts[r.k.name]!=null?BOT.pcts[r.k.name]:"")+"' placeholder='"+esc(BOT.pct)+"'></td>"+
         "<td class='r'>"+(r.budget>0 ? fmt(r.budget) : "–")+"</td><td class='r up'>"+(r.est!=null && r.on ? fmt(r.est) : "–")+"</td>"+
-        "<td class='t bnote "+(ok?"":"warn")+"'>"+esc(r.note)+"</td></tr>"; }).join("")+
+        "<td class='t bnote "+(ok?"":"warn")+"'>"+(BOT.kind==="wd" ? "<span class='waddr' title='"+esc(wdAddrOf(r.k.name, BOT.coin))+"'>"+esc(shortAddr(wdAddrOf(r.k.name, BOT.coin))||"")+"</span> <button class='btn sm' data-wa='"+esc(r.k.name)+"'>"+(wdAddrOf(r.k.name, BOT.coin)?"Edit":"Add address")+"</button> " : "")+esc(r.note)+"</td></tr>"; }).join("")+
     "<tr class='btot'><td></td><td class='t'><b>Total</b></td><td></td><td></td><td class='r'><b>"+(tot?fmt(tot)+" "+esc(spend):"–")+"</b></td><td class='r up'><b>"+(totEst?"≈ "+fmt(totEst)+" "+esc(get):"–")+"</b></td><td></td></tr></table></div>"+
-    (BOT.kind==="spot" ? "<div class='note'>The estimate plays the keys one after another on today's order book, so later keys see the prices left after earlier ones.</div>" : "<div class='note'>Estimate from the pool price; each key gets an exact quote from YoBit when it runs.</div>");
+    (BOT.kind==="wd" ? "<div class='note'>“≈ Get” is what arrives at each address after YoBit's withdrawal fee"+(wdFee(BOT.coin)!=null?" ("+fmt(wdFee(BOT.coin))+" "+esc(BOT.coin)+" per withdrawal)":"")+". Each key sends to its own saved address.</div>" :
+     BOT.kind==="spot" ? "<div class='note'>The estimate plays the keys one after another on today's order book, so later keys see the prices left after earlier ones.</div>" : "<div class='note'>Estimate from the pool price; each key gets an exact quote from YoBit when it runs.</div>");
+  $("botKeys").querySelectorAll("[data-wa]").forEach(b=>b.onclick=()=>wdEditAddr(b.dataset.wa));
   $("botKeys").querySelectorAll("[data-bk]").forEach(c=>c.onchange=()=>{ BOT.sel[c.dataset.bk] = c.checked; botSave(); renderBotKeys(); });
   $("botKeys").querySelectorAll("[data-bpk]").forEach(i=>i.onchange=()=>{ const v = i.value.trim(); if(v==="") delete BOT.pcts[i.dataset.bpk]; else BOT.pcts[i.dataset.bpk] = v; renderBotKeys(); });
   $("botRun").disabled = BOT.running || !n;
-  $("botRun").textContent = BOT.running ? "Running…" : "Run on "+n+" key"+(n===1?"":"s");
+  $("botRun").textContent = BOT.running ? "Running…" : (BOT.kind==="wd" ? "Withdraw from " : "Run on ")+n+" key"+(n===1?"":"s");
 }
 
 // ---- run ----
@@ -2085,10 +2127,12 @@ async function botRun(){
   if(BOT.running) return;
   if(BOT.kind==="spot" && !BOT.pair){ toast("Choose a pair first", "err"); return; }
   if(BOT.kind==="defi" && !BOT.pool){ toast("Choose a pool first", "err"); return; }
+  if(BOT.kind==="wd" && (!BOT.coin || !S.status.withdrawals_enabled)){ toast(BOT.coin ? "Turn on withdrawals in Settings first" : "Choose the coin first", "err"); return; }
   await botLoadBalances(true); if(BOT.kind==="spot") await botLoadBook();
-  const rows = botPreview().filter(r=>r.on && r.budget>0 && r.est!=null && !/minimum|no orders|missing|no /.test(r.note));
+  const rows = botPreview().filter(r=>r.on && r.budget>0 && r.est!=null && !/minimum|no orders|missing|no |add an address|less than/.test(r.note));
   if(!rows.length){ toast("Nothing to run — check balances and the keys you selected", "err"); return; }
   const spend = botSpend().toUpperCase(), get = botGet().toUpperCase();
+  if(BOT.kind==="wd"){ await botRunWithdraw(rows); return; }
   const what = BOT.kind==="spot" ? (BOT.side==="buy" ? "Buy " : "Sell ")+splitPair(BOT.pair)[0].toUpperCase()+" on "+prettyPair(BOT.pair)+" (Instant fill, max move "+esc(BOT.slip)+"%)"
                                  : "Swap "+coinText(BOT.pay, poolAlgo(BOT.pay))+" → "+coinText(botGet(), poolAlgo(botGet()));
   const html = "<p style='margin-top:0'>"+esc(what)+"</p><table><thead><tr><th>Key</th><th class='r'>Spend</th><th class='r'>≈ Get</th></tr></thead>"+
@@ -2139,6 +2183,41 @@ async function botRun(){
   botLoadBalances(true); if(BOT.kind==="spot") botLoadBook(); else loadPools(true);
   if(S.status.key_set){ loadBalances(true); OR.refresh("quick"); }
   renderWalletHist();
+}
+
+async function botRunWithdraw(rows){
+  const coin = BOT.coin, fee = wdFee(coin);
+  const html = "<div class='warnbox' style='margin-bottom:10px'>Withdrawals can't be reversed. Check every address.</div>"+
+    "<table><thead><tr><th>Key</th><th class='r'>Withdraw</th><th class='r'>Arrives</th><th>To</th></tr></thead>"+
+    rows.map(r=>{ const a = wdAddrOf(r.k.name, coin); return "<tr><td class='t'>"+esc(r.k.name)+"</td><td class='r'>"+fmt(r.budget)+"</td><td class='r up'>"+(fee!=null?fmt(num(r.budget)-fee):"amount − fee")+"</td>"+
+      "<td class='t' style='font-family:var(--mono);white-space:normal;word-break:break-all;font-size:11.5px'>"+esc(a)+"</td></tr>"; }).join("")+"</table>"+
+    "<label style='margin-top:12px'>Type <b>WITHDRAW</b> to confirm</label><input id='wdConfirmWord' autocomplete='off' spellcheck='false'>";
+  if(!await confirmBox("Withdraw "+esc(coin)+" from "+rows.length+" key"+(rows.length===1?"":"s")+"?", html, "Withdraw now", "sell")) return;
+  if(($("wdConfirmWord").value||"").trim().toUpperCase()!=="WITHDRAW"){ toast("Not confirmed — nothing was sent", "err"); return; }
+  BOT.running = true; BOT.stop = false; BOT.results = {}; renderBotKeys();
+  $("botStop").style.display = ""; $("botStop").disabled = false; $("botStop").textContent = "Stop after current key";
+  $("botWhen").textContent = new Date().toLocaleTimeString();
+  rows.forEach(r=>botResultRow(r.k.name, "waiting", "", "muted"));
+  for(const r of rows){
+    const name = r.k.name, addr = wdAddrOf(name, coin);
+    if(BOT.stop){ botResultRow(name, "stopped", "Not run — you pressed Stop.", "muted"); continue; }
+    botResultRow(name, "running…", "", "warn");
+    try{
+      const info = await privAs(name, "getInfo"); const funds = info.funds||{}, avail = num(funds[coin.toLowerCase()]);
+      BOT.bal[name] = {funds, at:Date.now()};
+      const pct = Math.min(100, Math.max(0, botPctOf(name)));
+      const amount = pct>=100 ? String(funds[coin.toLowerCase()]||"0") : fmt(floorTo(avail*pct/100, 8));
+      if(!(num(amount)>0)){ botResultRow(name, "skipped", "No "+esc(coin)+" available.", "muted"); continue; }
+      if(fee!=null && num(amount)<=fee){ botResultRow(name, "skipped", "Less than the "+fmt(fee)+" "+esc(coin)+" fee.", "muted"); continue; }
+      await privAs(name, "WithdrawCoinsToAddress", {coinName:coin, amount, address:addr});
+      hlogAdd("wlog", {coin, amount, fee: fee!=null ? String(fee) : "", address:addr, prof:name});
+      botResultRow(name, "sent", "Withdrew <b>"+fmt(amount)+" "+esc(coin)+"</b>"+(fee!=null?" · arrives "+fmt(num(amount)-fee):"")+" → <span style='font-family:var(--mono)'>"+esc(shortAddr(addr))+"</span>", "up");
+    }catch(e){ botResultRow(name, "error", esc(e.message)+(/permission|right|withdraw/i.test(e.message)?" — does this key have the <b>withdrawals</b> permission?":""), "down"); }
+    await sleep(500);
+  }
+  BOT.running = false; $("botStop").style.display = "none";
+  toast("Batch withdraw finished — check each account's history on YoBit", "ok");
+  botLoadBalances(true); if(S.status.key_set) loadBalances(true); renderWalletHist();
 }
 
 // ---------- wallet history ----------
