@@ -27,6 +27,7 @@ page = page[:start] + """async function call(path, body){
 }
 """ + page[end:]
 swap('<script src="/lib/qrgen.js"></script>', '<script src="local_api.js"></script>\n<script src="lib/qrgen.js"></script>')
+swap('<script src="/lib/vol_engine.js"></script>', '<script src="lib/vol_engine.js"></script>')
 swap('s.src = "/lib/jsqr.js";', 's.src = "lib/jsqr.js";')
 swap('<meta name="viewport" content="width=device-width, initial-scale=1">',
      '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<meta name="color-scheme" content="dark">')

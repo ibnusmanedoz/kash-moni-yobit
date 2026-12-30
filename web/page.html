@@ -379,6 +379,18 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
 #botLog td{white-space:normal}
 .waddr{font-family:var(--mono);font-size:11.5px;margin-right:4px}
 @media (max-width:760px){.botgrid{grid-template-columns:minmax(0,1fr)}.botgrid .swapcol{order:0}#tab-bot .ig label{display:block}.bstep{gap:8px}}
+/* volume optimizer */
+#volParams{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 12px}
+.volf{max-width:150px;min-width:108px}
+.volf input{width:100%}
+.vtbl{width:100%;border-collapse:collapse;font:12.5px var(--mono)}
+.vtbl th{text-align:right;font:600 11px system-ui,sans-serif;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.vtbl td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.vtbl th:first-child,.vtbl td:first-child{text-align:left}
+.vtbl tr.best td{background:var(--green-bg)}
+.vtbl .gA{background:var(--green-bg);color:var(--green)}.vtbl .gB{background:rgba(76,141,255,.14);color:var(--accent)}.vtbl .gC{background:rgba(242,184,75,.14);color:var(--warn)}.vtbl .gD{background:var(--red-bg);color:var(--red)}
+.volx{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.6}
+.volx b{color:var(--text);font-family:var(--mono);font-weight:500}
 </style>
 </head>
 <body>
@@ -396,6 +408,7 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
     <button data-tab="trade" class="on"><svg viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M8 15l3.5-4 3 2.5L20 7"/></svg><span>Trade</span></button>
     <button data-tab="defi"><svg viewBox="0 0 24 24"><path d="M12 3.5c3.2 4.2 6 7.2 6 10.7a6 6 0 0 1-12 0c0-3.5 2.8-6.5 6-10.7z"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5"/></svg><span>DeFi</span></button>
     <button data-tab="bridge"><svg viewBox="0 0 24 24"><path d="M3 16.5h18"/><path d="M5 16.5V13a7 7 0 0 1 14 0v3.5"/><path d="M9 16.5v-3M15 16.5v-3M12 16.5v-4"/></svg><span>Bridge</span></button>
+    <button data-tab="volume"><svg viewBox="0 0 24 24"><path d="M4 19V11M9 19V5M14 19v-6M19 19v-9"/></svg><span>Volume</span></button>
     <button data-tab="orders"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/></svg><span>Orders</span></button>
     <button data-tab="bot"><svg viewBox="0 0 24 24"><rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 4.5V8M9.5 13h.01M14.5 13h.01" stroke-width="2.4"/><path d="M2.5 13v2M21.5 13v2"/></svg><span>Bot</span></button>
     <button data-tab="wallet"><svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="13" rx="2.5"/><path d="M6 6.5l9-3 1 3"/><path d="M16 13h2.5"/></svg><span>Wallet</span></button>
@@ -511,6 +524,22 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
   </div>
 </section>
 
+<!-- VOLUME -->
+<section class="tab" id="tab-volume">
+  <div class="card">
+    <h2>Volume optimizer <span class="sp"></span>
+      <button class="btn sm" id="volFresh" title="Ignore the cached result and read fresh market data">Fresh run</button>
+      <button class="btn sm primary" id="volRun">Run optimizer</button></h2>
+    <div class="note">Finds the YoBit markets where a monthly trading-volume target is cheapest to reach: it simulates buy/sell round trips on the live order books (fees, spread, slippage, how much of the book you would eat) and ranks only the markets that can actually carry the volume. Public market data only – no API key needed, nothing is traded.</div>
+    <div id="volParams"></div>
+    <div id="volNotes"></div>
+    <div id="volStats" class="stats" style="margin:6px 0 4px"></div>
+    <div id="volRec"></div>
+    <div id="volTable" class="scroll" style="margin-top:10px"></div>
+    <div id="volExcl" class="volx"></div>
+  </div>
+</section>
+
 <!-- BRIDGE -->
 <section class="tab" id="tab-bridge">
   <div class="grid-2">
@@ -618,6 +647,16 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
     <div class="otabs" id="whTabs" style="margin-top:0"><button data-wh="wd" class="on">Withdrawals</button><button data-wh="swap">DeFi &amp; Bridge swaps</button><button data-wh="dep">Deposits</button></div>
     <div id="whBody"></div>
   </div>
+  <div class="card">
+    <h2>Redeem a YoBit code</h2>
+    <div class="note">A YoBit code (starts with <b>YOBIT</b>) adds its amount straight to your balance. It can only be used once and can't be undone, so check the code before you redeem it. Needs an API key with the <b>deposits</b> permission.</div>
+    <div class="row" style="margin-top:8px">
+      <div class="field" style="flex:1;min-width:220px"><label>Code</label>
+        <input id="ycCode" placeholder="YOBIT…" spellcheck="false" autocomplete="off" autocapitalize="characters"></div>
+      <button class="btn primary" id="ycGo">Redeem…</button>
+    </div>
+    <div id="ycMsg" style="margin-top:8px"></div>
+  </div>
 </section>
 
 <!-- SETTINGS -->
@@ -692,6 +731,7 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
 <div id="toasts"></div>
 
 <script src="/lib/qrgen.js"></script>
+<script src="/lib/vol_engine.js"></script>
 <script>
 "use strict";
 const TOKEN = "__TOKEN__";
@@ -766,6 +806,7 @@ function showTab(name){
   if(name==="defi"||name==="bridge") loadPools();
   if(name==="markets"){ renderMkTabs("page"); renderMk("page"); loadAllTickers(); }
   if(name==="trade"){ renderAllMk(); if(window.innerWidth>=1200) loadAllTickers(); requestAnimationFrame(drawChart); }
+  if(name==="volume"){ volInit(); }
   if(name==="orders"){ OR.refresh("full"); }
   if(name==="bot"){ renderBot(); botLoadBalances(); if(BOT.kind==="spot") botLoadBook(); else loadPools().then(renderBot); }
 }
@@ -2287,6 +2328,108 @@ function renderWalletHist(){
   loadAllTickers();
   if(!S.status.key_set) toast("Market data works now. Add your API key in Settings to trade.");
 })();
+
+// ---------- volume optimizer ----------
+const VOL_FIELDS = [
+  ["target_usd","Target volume (USD)","50000"],
+  ["days","Days","365"],
+  ["max_trips_day","Max trips / day","10"],
+  ["max_impact_pct","Max price impact %","1.5"],
+  ["max_book_share_pct","Max book share %","25"],
+  ["participation_pct","Max % of 24h volume","10"],
+  ["cost_buffer_pct","Cost buffer %","25"],
+];
+let VOL_BUSY = false;
+
+function volInit(){
+  if($("volParams").childElementCount) return;
+  $("volParams").innerHTML = VOL_FIELDS.map(f =>
+    `<div class="field volf"><label>${esc(f[1])}</label><input id="volp_${f[0]}" inputmode="decimal" autocomplete="off" value="${esc(f[2])}"></div>`).join("");
+  $("volRun").onclick = ()=>volRun(false);
+  $("volFresh").onclick = ()=>volRun(true);
+  $("ycGo").onclick = ycRedeem;
+  $("ycCode").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); ycRedeem(); } });
+}
+function volParams(){
+  const p = {};
+  VOL_FIELDS.forEach(f=>{ const v = String($("volp_"+f[0]).value||"").trim(); if(v!=="") p[f[0]] = v; });
+  return p;
+}
+async function volRun(fresh){
+  if(VOL_BUSY) return;
+  VOL_BUSY = true;
+  const b1 = $("volRun"), b2 = $("volFresh");
+  b1.disabled = b2.disabled = true; b1.textContent = "Running…";
+  $("volStats").innerHTML = ""; $("volRec").innerHTML = ""; $("volTable").innerHTML = ""; $("volExcl").innerHTML = "";
+  $("volNotes").innerHTML = '<div class="note">Reading YoBit markets and simulating round trips. The first run takes 10–40 seconds.</div>';
+  try{
+    volRender(await call("/api/vol/optimize", {params: volParams(), fresh: !!fresh}));
+  }catch(e){
+    $("volNotes").innerHTML = '<div class="warnbox">'+esc(e.message||String(e))+'</div>';
+  }
+  VOL_BUSY = false; b1.disabled = b2.disabled = false; b1.textContent = "Run optimizer";
+}
+function volRender(r){
+  const st = r.stats || {}, rec = r.recommend || {}, rows = r.ranked || [], ex = r.excluded || [];
+  const usd = v => fmtUsd(v);
+  $("volNotes").innerHTML = r.cached ? '<div class="note">Showing the cached run from a few minutes ago. Press <b>Fresh run</b> to read the market again.</div>' : "";
+  const cheap = rec.cheaper_than_fee_floor;
+  $("volStats").innerHTML = [
+    ["<span class=\"big\">"+(st.feasible||0)+"</span>", "feasible of "+(st.candidates||0)+" markets"],
+    ["<span class=\"big\">"+(rec.best_overall ? esc(String(rec.best_overall).toUpperCase()) : "–")+"</span>", "best market"],
+    ["<span class=\"big\">"+usd(st.fee_floor_usd)+"</span>", "fee floor ("+esc(st.min_fee_buyer_pct||"?")+"% buy + "+esc(st.min_fee_seller_pct||"?")+"% sell)"],
+    ["<span class=\"big\">"+(cheap===true?"below":"above")+"</span>", "trading cost vs fee floor"],
+  ].map(a=>`<div>${a[0]}<small>${a[1]}</small></div>`).join("");
+  const NOTE_TEXT = { "no-feasible-market": "No market fits these limits. Try more days, a smaller target, or more trips per day." };
+  $("volRec").innerHTML = (rec.notes||[]).length
+    ? '<div class="warnbox" style="margin-top:8px">'+(rec.notes||[]).map(n=>esc(NOTE_TEXT[n] || n)).join("<br>")+'</div>' : "";
+  if(!rows.length){
+    $("volTable").innerHTML = '<div class="empty">No market can carry that volume with the current limits. Try more days, a smaller target, or a higher max trips / day.</div>';
+  } else {
+    const best = rec.best_overall;
+    $("volTable").innerHTML = '<table class="vtbl"><thead><tr><th>Market</th><th>Grade</th><th>Score</th><th>Trips/day</th><th>Position</th><th>Capital</th><th>Cost %</th><th>Fees</th><th>Slippage</th><th>Total cost</th><th>24h vol</th></tr></thead><tbody>' +
+      rows.map(x=>`<tr class="${x.pair===best?"best":""}"><td><b>${esc(String(x.pair).toUpperCase())}</b></td>
+        <td><span class="tag g${esc(x.grade||"")}">${esc(x.grade||"–")}</span></td>
+        <td>${fmt(Number(x.score_total),1)}</td>
+        <td>${fmt(Number(x.trips_day),2)}</td>
+        <td>${usd(x.position_usd)}</td>
+        <td>${usd(x.capital_usd)}</td>
+        <td>${fmt(Number(x.cost_pct),3)}</td>
+        <td>${usd(x.fee_drag_usd)}</td>
+        <td>${usd(x.slip_drag_usd)}</td>
+        <td><b>${usd(x.drag_usd)}</b></td>
+        <td>${usd(x.quote_vol24_usd)}</td></tr>`).join("") + "</tbody></table>";
+  }
+  $("volExcl").innerHTML = ex.length ? "<b>Left out ("+ex.length+"):</b> " + ex.slice(0,40).map(x=>
+    esc(String(x.pair).toUpperCase())+" – "+esc((x.reason_text||[]).join("; ")||"not suitable")).join(" · ")
+    + (ex.length>40 ? " …" : "") : "";
+}
+
+// ---------- YoBit code redeem ----------
+const YC_RE = /^YOBIT[A-Z0-9]{16,64}$/;
+async function ycRedeem(){
+  const inp = $("ycCode"), msg = $("ycMsg"), btn = $("ycGo");
+  const code = String(inp.value||"").replace(/\s+/g,"").toUpperCase();
+  if(!YC_RE.test(code)){
+    msg.innerHTML = '<div class="warnbox">That doesn\'t look like a YoBit code. It starts with YOBIT and is 21–69 letters and digits.</div>';
+    return;
+  }
+  if(!(S.status && S.status.key_set)){
+    msg.innerHTML = '<div class="warnbox">Add your YoBit API key in Settings first.</div>';
+    return;
+  }
+  if(!confirm("Redeem the YoBit code ending in …"+code.slice(-4)+"?\n\nIt is added to your balance straight away and can't be undone.")) return;
+  btn.disabled = true; btn.textContent = "Redeeming…"; msg.innerHTML = "";
+  try{
+    const r = await call("/api/yobicode/redeem", {coupon: code});
+    msg.innerHTML = '<div class="warnbox" style="border-left-color:var(--green)">Redeemed <b>'+esc(fmt(Number(r.amount),8))+' '+esc(r.currency||"")+'</b> to your balance.</div>';
+    inp.value = "";
+    loadBalances();
+  }catch(e){
+    msg.innerHTML = '<div class="warnbox">'+esc(e.message||String(e))+'</div>';
+  }
+  btn.disabled = false; btn.textContent = "Redeem…";
+}
 </script>
 </body>
 </html>

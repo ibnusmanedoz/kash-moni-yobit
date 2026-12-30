@@ -32,8 +32,24 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+import concurrent.futures as cf
 from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# ---------------------------------------------------------------------------
+# Volume optimizer engine (server/vol_engine.py). The single-file desktop
+# build has no vol_engine.py next to it, so tools/build_desktop.py embeds the
+# source here as base64 (replaces the line below).
+# ---------------------------------------------------------------------------
+_VOL_ENGINE_B64 = ""  # __VOL_ENGINE__
+try:
+    import vol_engine
+except ImportError:  # single-file build: load the embedded copy
+    import base64 as _base64
+    import types as _types
+
+    vol_engine = _types.ModuleType("vol_engine")
+    exec(_base64.b64decode(_VOL_ENGINE_B64).decode("utf-8"), vol_engine.__dict__)
 
 APP_NAME = "Kash Moni Yobit"
 VERSION = "2.0"
@@ -314,10 +330,10 @@ class YobitClient:
             raise ApiError("Unexpected reply from %s." % host)
 
     # ---- public API -------------------------------------------------------
-    def public(self, method, pairs="", limit=None):
+    def public(self, method, pairs="", limit=None, base=None, timeout=None):
         if method not in ("info", "ticker", "depth", "trades"):
             raise ApiError("Unknown public method")
-        url = "%s/api/3/%s" % (self.base(), method)
+        url = "%s/api/3/%s" % ((base or self.base()).rstrip("/"), method)
         if method != "info":
             if not PAIRS_RE.match(pairs or ""):
                 raise ApiError("Invalid pair list")
@@ -336,7 +352,7 @@ class YobitClient:
         req = urllib.request.Request(
             url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
         )
-        data = self._request(req)
+        data = self._request(req, timeout) if timeout else self._request(req)
         if isinstance(data, dict) and data.get("success") == 0:
             raise ApiError(str(data.get("error", "YoBit returned an error")))
         with self.cache_lock:
@@ -521,6 +537,183 @@ def _pair(v):
     return v
 
 
+YOBICODE_RE = re.compile(r"^YOBIT[A-Z0-9]{16,64}$")
+
+
+def _yobicode(v):
+    """Normalise a YoBit code (a 'coupon'). Never include it in an error message."""
+    c = "".join(str(v or "").split()).upper()
+    if not YOBICODE_RE.match(c):
+        raise ApiError(
+            "That doesn't look like a YoBit code (it starts with YOBIT and is "
+            "made of letters and digits only)."
+        )
+    return c
+
+
+def mask_code(c):
+    """YOBITUZ0HH...3H01BTC -> 'YOBIT...BTC' style mask for anything shown or logged."""
+    c = str(c or "")
+    return (c[:5] + "..." + c[-4:]) if len(c) > 12 else "..."
+
+
+def scrub_code(text, code):
+    """Remove a code from text that came back from the network (errors, messages)."""
+    if not code:
+        return text
+    return str(text).replace(code, mask_code(code))
+
+
+# ------------------------------------------- volume optimizer (server side)
+_VOL_CACHE = {}
+_VOL_TTL = 20.0
+_INT_KEYS = ("days", "max_trips_day", "depth_limit", "candidates")
+
+
+def vol_params(b):
+    """Optimizer params from the page: known keys only, numbers as text, range-checked."""
+    b = b if isinstance(b, dict) else {}
+    src = b.get("params") if isinstance(b.get("params"), dict) else b
+    out = {}
+    for k in vol_engine.DEFAULTS:
+        v = src.get(k)
+        if v is None or v == "":
+            continue
+        s = str(v).strip()
+        if k in _INT_KEYS:
+            if not re.match(r"^\d{1,6}$", s):
+                raise ApiError("%s must be a whole number" % k.replace("_", " "))
+            if int(s) < 1:
+                raise ApiError("%s must be at least 1" % k.replace("_", " "))
+            out[k] = s
+        else:
+            if not re.match(r"^\d{1,9}(\.\d{1,6})?$", s):
+                raise ApiError("%s must be a positive number" % k.replace("_", " "))
+            out[k] = s
+    if "target_usd" in out and Decimal(out["target_usd"]) <= 0:
+        raise ApiError("Target USD must be greater than zero")
+    P = vol_engine.Params(out)
+    if P.days < 1:
+        raise ApiError("Days must be at least 1")
+    return P, out
+
+
+_VOL_DEAD = {}  # base URL -> time until which we skip it (unreachable domain)
+
+
+def _vol_public(cl, method, pairs, limit, meta):
+    """Public call that tries the configured domain, then the other known one."""
+    first = cl.base()
+    configured = first
+    order = [first] + [x for x in KNOWN_BASES if x != first]
+    if _VOL_DEAD.get(first, 0) > time.time() and len(order) > 1:
+        order = order[1:] + [first]  # that domain just timed out - go to the other
+        first = order[0]
+    err = None
+    for base in order:
+        try:
+            data = cl.public(method, pairs, limit, base=base, timeout=12)
+            if base != configured:
+                meta["base"] = base
+            _VOL_DEAD.pop(base, None)
+            return data
+        except ApiError as e:  # network / 5xx on this domain -> next one
+            err = e
+            msg = str(e)
+            if msg.startswith(("Cannot reach", "Connection to", "answered HTTP")):
+                _VOL_DEAD[base] = time.time() + 300
+    raise err
+
+
+def build_vol_dataset(cl, P):
+    """info + ticker + depth for the candidate pairs (the optimizer's input)."""
+    meta = {"base": cl.base()}
+    raw = _vol_public(cl, "info", "", None, meta)
+    info = raw.get("pairs") if isinstance(raw, dict) else None
+    if not isinstance(info, dict) or not info:
+        raise ApiError("YoBit did not return market info.")
+    ticker = {}
+    _meta_slot = {}
+    names = sorted(info)
+    chunks = ["-".join(names[i : i + 250]) for i in range(0, len(names), 250)]
+
+    def _tick(chunk):
+        try:
+            return _vol_public(cl, "ticker", chunk, None, _meta_slot)
+        except ApiError:
+            return None
+
+    # 9000 pairs need ~36 ticker calls - do them a few at a time so the
+    # optimizer answers in ~20 s instead of ~2 minutes.
+    with cf.ThreadPoolExecutor(max_workers=6) as ex:
+        for t in ex.map(_tick, chunks):
+            if isinstance(t, dict):
+                for k, v in t.items():
+                    if isinstance(v, dict):
+                        ticker[k] = v
+    rates = vol_engine.usd_rates(info, ticker)
+    cands = vol_engine.select_candidates(info, ticker, rates, P)
+    top = [p for _, p in cands[: P.candidates]]
+    depth = {}
+
+    def _dep(chunk):
+        try:
+            return _vol_public(cl, "depth", chunk, P.depth_limit, _meta_slot)
+        except ApiError:
+            return None
+
+    # YoBit answers a multi-pair depth call only up to ~15 pairs (more pairs
+    # come back as an error), so ask in chunks of 12, several at a time.
+    dchunks = ["-".join(top[i : i + 12]) for i in range(0, len(top), 12)]
+    with cf.ThreadPoolExecutor(max_workers=6) as ex:
+        for d in ex.map(_dep, dchunks):
+            if isinstance(d, dict):
+                for k, v in d.items():
+                    if isinstance(v, dict):
+                        depth[k] = v
+    if not ticker or not depth:
+        raise ApiError("YoBit did not return market data. Try again in a moment.")
+    return {"info": info, "ticker": ticker, "depth": depth}, meta
+
+
+_REDEEM_MAYBE = (
+    " The code may already have been used - check your balance on YoBit before "
+    "trying it again, because a code can only be redeemed once."
+)
+
+
+def _redeem_err(msg, code):
+    """Error text for a redeem attempt: code scrubbed + a warning if the reply was unclear."""
+    msg = scrub_code(msg, code)
+    if msg.startswith(("Cannot reach", "Connection to", "Unexpected reply")) or \
+                "answered HTTP" in msg or "sent a web page" in msg:
+            msg += _REDEEM_MAYBE
+    return msg
+
+
+def redeem_yobicode(cl, code, profile=None):
+    """Redeem one YoBit code (RedeemYobicode). The code never appears in errors."""
+    code = _yobicode(code)
+    params = build_private_params("RedeemYobicode", {"coupon": code}, None)
+    try:
+        data = cl.private("RedeemYobicode", params, profile=profile)
+    except ApiError as e:
+        raise ApiError(_redeem_err(str(e), code))
+    r = data.get("return", data) if isinstance(data, dict) else data
+    if isinstance(r, dict) and r.get("error"):
+        raise ApiError(scrub_code(str(r.get("error")), code))
+    if not isinstance(r, dict):
+        raise ApiError(_redeem_err("Unexpected reply from YoBit.", code))
+    return {
+        "ok": True,
+        "amount": str(r.get("couponAmount", "")),
+        "currency": str(r.get("couponCurrency", "")).upper(),
+        "trans_id": str(r.get("transID", "")),
+        "funds": r.get("funds") if isinstance(r.get("funds"), dict) else None,
+        "code": mask_code(code),
+    }
+
+
 def build_private_params(method, p, cfg):
     """Whitelist of Trade API calls the page may make, with checked params."""
     p = p or {}
@@ -571,6 +764,10 @@ def build_private_params(method, p, cfg):
             "amount": _positive_decimal(p.get("amount"), "Amount"),
             "address": addr,
         }
+    if method == "RedeemYobicode":
+        # Docs (https://yovip.net/en/api/): RedeemYobicode, param "coupon", needs the
+        # "deposits" privilege; returns couponAmount, couponCurrency, transID, funds.
+        return {"coupon": _yobicode(p.get("coupon"))}
     if method in ("DefiSwapInfo", "DefiSwap"):
         pool = _pair(p.get("pool"))
         pay = str(p.get("PayCurrency", "")).strip().lower()
@@ -592,6 +789,7 @@ class App:
         self.cfg = Config(CONFIG_PATH)
         self.client = YobitClient(self.cfg)
         self.token = secrets.token_urlsafe(32)
+        self.vol_lock = threading.Lock()
         self.port = None
 
 
@@ -605,9 +803,17 @@ _LIB_CACHE = {}
 
 
 def _lib(name):
+    """Library bytes: embedded in the desktop build, read from web/lib in a dev run."""
     if name not in _LIB_CACHE:
         import base64
-        _LIB_CACHE[name] = base64.b64decode(_LIBS[name])
+        if name in _LIBS:
+            _LIB_CACHE[name] = base64.b64decode(_LIBS[name])
+        else:
+            p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "lib", os.path.basename(name))
+            if not os.path.isfile(p):
+                return None
+            with open(p, "rb") as f:
+                _LIB_CACHE[name] = f.read()
     return _LIB_CACHE[name]
 
 
@@ -647,8 +853,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             html = PAGE.replace("__TOKEN__", APP.token).replace("__VERSION__", VERSION)
             return self._send(200, html, "text/html; charset=utf-8")
-        if path.startswith("/lib/") and path[5:] in _LIBS:
-            js = _lib(path[5:])
+        js = _lib(path[5:]) if path.startswith("/lib/") else None
+        if js is not None:
             self.send_response(200)
             self.send_header("Content-Type", "application/javascript; charset=utf-8")
             self.send_header("Content-Length", str(len(js)))
@@ -744,6 +950,30 @@ class Handler(BaseHTTPRequestHandler):
             if method == "Trade":
                 cfg.add_recent_pair(params["pair"])
             return res.get("return", res)
+        if path == "/api/vol/optimize":
+            P, raw = vol_params(b)
+            key = json.dumps(raw, sort_keys=True)
+            now = time.time()
+            with APP.vol_lock:
+                hit = _VOL_CACHE.get(key)
+                if hit and now - hit[0] < _VOL_TTL and not b.get("fresh"):
+                    out = dict(hit[1])
+                    out["cached"] = True
+                    return out
+            data, meta = build_vol_dataset(cl, P)
+            res = vol_engine.optimize(data, P)
+            res["domain"] = meta["base"]
+            res["cached"] = False
+            with APP.vol_lock:
+                _VOL_CACHE[key] = (now, res)
+                while len(_VOL_CACHE) > 6:
+                    _VOL_CACHE.pop(next(iter(_VOL_CACHE)))
+            return res
+        if path == "/api/yobicode/redeem":
+            prof = str(b.get("profile") or "") or None
+            res = redeem_yobicode(cl, b.get("coupon"), profile=prof)
+            print("Yobicode redeemed: %s (%s %s)" % (res["code"], res["amount"], res["currency"]))
+            return res
         if path == "/api/chart":
             return cl.chart(str(b.get("pair", "")).lower(), b.get("mode", 24))
         if path == "/api/defi":

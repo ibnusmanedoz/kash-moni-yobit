@@ -234,6 +234,7 @@ function buildPrivateParams(method, p){
     if(t !== "buy" && t !== "sell") throw new ApiError("Type must be buy or sell");
     return {pair: cleanPair(p.pair), type: t, rate: positiveDecimal(p.rate, "Price"), amount: positiveDecimal(p.amount, "Amount")};
   }
+  if(method === "RedeemYobicode") return {coupon: cleanYobicode(p.coupon)};
   if(method === "ActiveOrders") return p.pair ? {pair: cleanPair(p.pair)} : {};
   if(method === "OrderInfo" || method === "CancelOrder"){
     const oid = String(p.order_id || "").trim();
@@ -327,6 +328,108 @@ function settings(b){
   saveCfg();
   return status();
 }
+// ---------------------------------------------------------------- volume optimizer
+// Mirror of server/app.py (/api/vol/optimize): same params check, same data fetch.
+const VOL_INT_KEYS = ["days", "max_trips_day", "depth_limit", "candidates"];
+const VOL_KEYS = ["target_usd", "days", "max_trips_day", "max_impact_pct", "max_book_share_pct",
+  "participation_pct", "cost_buffer_pct", "depth_limit", "candidates", "cost_ref_pct", "cap_good_usd"];
+let VOL_CACHE = {}, VOL_TTL = 20e3;
+
+function volParams(b){
+  const src = (b && b.params && typeof b.params === "object") ? b.params : (b || {});
+  const out = {};
+  for(const k of VOL_KEYS){
+    const v = src[k];
+    if(v === undefined || v === null || v === "") continue;
+    const s = String(v).trim();
+    if(VOL_INT_KEYS.indexOf(k) >= 0){
+      if(!/^\d{1,6}$/.test(s)) throw new ApiError(k.replace(/_/g, " ") + " must be a whole number");
+      if(parseInt(s, 10) < 1) throw new ApiError(k.replace(/_/g, " ") + " must be at least 1");
+    } else if(!/^\d{1,9}(\.\d{1,6})?$/.test(s)){
+      throw new ApiError(k.replace(/_/g, " ") + " must be a positive number");
+    }
+    out[k] = s;
+  }
+  if("target_usd" in out && !(parseFloat(out.target_usd) > 0)) throw new ApiError("Target USD must be greater than zero");
+  const P = new VOL.Params(out);
+  if(!(P.target_usd > 0n)) throw new ApiError("Target USD must be greater than zero");
+  if(!(P.days >= 1)) throw new ApiError("Days must be at least 1");
+  return P;
+}
+
+async function volDataset(P){
+  const raw = await publicCall("info", "", undefined);
+  const info = raw && raw.pairs;
+  if(!info || typeof info !== "object") throw new ApiError("YoBit did not return market info.");
+  const names = Object.keys(info).sort();
+  const ticker = {};
+  for(let i = 0; i < names.length; i += 250){
+    try{
+      const t = await publicCall("ticker", names.slice(i, i + 250).join("-"));
+      if(t && typeof t === "object") for(const k in t) if(t[k] && typeof t[k] === "object") ticker[k] = t[k];
+    }catch(e){ /* a chunk that fails is skipped, like the server does */ }
+  }
+  const rates = VOL.usdRates(info, ticker);
+  const cands = VOL.selectCandidates(info, ticker, rates);
+  const top = cands.slice(0, P.candidates).map(c => c[1]);
+  const depth = {};
+  for(let i = 0; i < top.length; i += 12){
+    try{
+      const d = await publicCall("depth", top.slice(i, i + 12).join("-"), P.depth_limit);
+      if(d && typeof d === "object") for(const k in d) if(d[k] && typeof d[k] === "object") depth[k] = d[k];
+    }catch(e){}
+  }
+  if(!Object.keys(ticker).length || !Object.keys(depth).length) throw new ApiError("YoBit did not return market data. Try again in a moment.");
+  return {info: info, ticker: ticker, depth: depth};
+}
+
+async function volOptimize(b){
+  const P = volParams(b);
+  const key = JSON.stringify(P.raw);
+  const now = Date.now();
+  const hit = VOL_CACHE[key];
+  if(hit && now - hit[0] < VOL_TTL && !(b && b.fresh)) return Object.assign({}, hit[1], {cached: true});
+  const data = await volDataset(P);
+  const res = VOL.optimize(data, P);
+  res.domain = base();
+  res.cached = false;
+  VOL_CACHE[key] = [now, res];
+  const keys = Object.keys(VOL_CACHE);
+  while(keys.length > 6) delete VOL_CACHE[keys.shift()];
+  return res;
+}
+
+// ---------------------------------------------------------------- YoBit codes
+const YOBICODE_RE = /^YOBIT[A-Z0-9]{16,64}$/;
+function cleanYobicode(v){
+  const c = String(v || "").replace(/\s+/g, "").toUpperCase();
+  if(!YOBICODE_RE.test(c)) throw new ApiError("That doesn't look like a YoBit code (it starts with YOBIT and is made of letters and digits only).");
+  return c;
+}
+function maskCode(c){ c = String(c || ""); return c.length > 12 ? c.slice(0, 5) + "..." + c.slice(-4) : "..."; }
+function scrubCode(text, code){ return code ? String(text).split(code).join(maskCode(code)) : String(text); }
+
+const REDEEM_MAYBE = " The code may already have been used - check your balance on YoBit before trying it again, because a code can only be redeemed once.";
+function redeemErr(msg, code){
+  msg = scrubCode(msg || "", code);
+  if(/^(Cannot reach|Connection to|answered HTTP|Unexpected reply)/.test(msg) || msg.indexOf("sent a web page") >= 0) msg += REDEEM_MAYBE;
+  return new ApiError(msg);
+}
+
+async function redeemYobicode(b){
+  const code = cleanYobicode(b.coupon);
+  const params = buildPrivateParams("RedeemYobicode", {coupon: code});
+  let res;
+  try{ res = await privateCall("RedeemYobicode", params, 0, b.profile ? String(b.profile) : undefined); }
+  catch(e){ throw redeemErr(e && e.message || e, code); }
+  const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);   // same as a Python dict
+  const r = (isObj(res) && "return" in res) ? res["return"] : res;
+  if(isObj(r) && r.error) throw new ApiError(scrubCode(r.error, code));
+  if(!isObj(r)) throw redeemErr("Unexpected reply from YoBit.", code);
+  return {ok: true, amount: String(r.couponAmount || ""), currency: String(r.couponCurrency || "").toUpperCase(),
+    trans_id: String(r.transID || ""), funds: isObj(r.funds) ? r.funds : null, code: maskCode(code)};
+}
+
 function addRecentPair(pair){
   const rp = (cfg.recent_pairs || []).filter(p => p !== pair);
   rp.unshift(pair); cfg.recent_pairs = rp.slice(0, 20); saveCfg();
@@ -350,6 +453,8 @@ async function route(path, b){
       if(method === "Trade") addRecentPair(params.pair);
       return ("return" in res) ? res["return"] : res;
     }
+    case "/api/vol/optimize": return volOptimize(b);
+    case "/api/yobicode/redeem": return redeemYobicode(b);
     case "/api/recent": return addRecentPair(cleanPair(b.pair));
     case "/api/coinnote": {
       const coin = String(b.coin || "").trim().toUpperCase();

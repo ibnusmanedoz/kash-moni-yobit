@@ -102,6 +102,8 @@ Then open `http://127.0.0.1:8765` in your phone's browser. Leave Termux running 
 - **QR scanning:** the first time, your browser asks for camera permission; allow it. It works in the phone browser on Termux too. On a PC without a camera, use **From image…** with a screenshot or photo of the QR code. Always compare the scanned address with the one you expect before sending.
 - **Instant fill and fees:** when buying, the app holds back the pair's fee from your balance so the order isn't rejected. You may see a tiny leftover of the coin you paid with.
 - **Swaps and bridge** need the **trade** permission on your API key.
+- **Volume optimizer:** a planning tool, not a bot. It reads YoBit's public order books (no API key needed, nothing is traded) and ranks the markets where a monthly volume target is cheapest to reach, after fees, spread and slippage on the live book. It only keeps markets whose 24h volume, book depth and spread can carry the volume within your limits, so you often get "no feasible market" with a list of the reasons. Results are cached for 20 seconds; **Fresh run** ignores the cache.
+- **YoBit codes (coupons):** paste a code under **Wallet > Redeem a YoBit code** to redeem it to your account. A code can only be redeemed once, so the app sends it exactly once and never retries; if the reply is unclear, check your balance or the YoBit website before trying again. The code is shown masked (`YOBIT...ABTC`) and is removed from any error message. A code is worth real money — don't paste it into chats or screenshots.
 - **Dice is not included:** YoBit has no API for dice. It only works inside the logged-in website, so this app can't support it through your API key.
 
 ## Security notes
