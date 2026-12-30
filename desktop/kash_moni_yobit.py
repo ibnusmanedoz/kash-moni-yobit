@@ -681,6 +681,11 @@ _REDEEM_MAYBE = (
     "trying it again, because a code can only be redeemed once."
 )
 
+_CREATE_MAYBE = (
+    " If YoBit did create the code, the coins have already left your balance - "
+    "check YoBit before trying again (a code is shown only once)."
+)
+
 
 def _redeem_err(msg, code):
     """Error text for a redeem attempt: code scrubbed + a warning if the reply was unclear."""
@@ -689,6 +694,41 @@ def _redeem_err(msg, code):
                 "answered HTTP" in msg or "sent a web page" in msg:
             msg += _REDEEM_MAYBE
     return msg
+
+
+def create_yobicode(cl, currency, amount, cfg, profile=None):
+    """Create one YoBit code (CreateYobicode, alias CreateCoupon). The code is
+    only returned once - if the reply is lost the coins are already spent, so
+    an unclear reply warns to check YoBit before trying again."""
+    coin = str(currency or "").strip().upper()
+    if not COIN_RE.match(coin):
+        raise ApiError("Coin must look like BTC")
+    amt = _positive_decimal(amount, "Amount")
+    params = build_private_params("CreateYobicode", {"currency": coin, "amount": amt}, cfg)
+    try:
+        data = cl.private("CreateYobicode", params, profile=profile)
+    except ApiError as e:
+        msg = str(e)
+        if msg.startswith(("Cannot reach", "Connection to", "Unexpected reply")) or \
+                    "answered HTTP" in msg or "sent a web page" in msg:
+            msg += _CREATE_MAYBE
+        raise ApiError(msg)
+    r = data.get("return", data) if isinstance(data, dict) else data
+    if isinstance(r, dict) and r.get("error"):
+        raise ApiError(str(r.get("error")))
+    if not isinstance(r, dict):
+        raise ApiError("Unexpected reply from YoBit." + _CREATE_MAYBE)
+    code = "".join(str(r.get("coupon") or "").split()).upper()
+    if not YOBICODE_RE.match(code):
+        raise ApiError("YoBit did not return a code." + _CREATE_MAYBE)
+    return {
+        "ok": True,
+        "code": code,
+        "currency": coin,
+        "amount": amt,
+        "trans_id": str(r.get("transID", "")),
+        "funds": r.get("funds") if isinstance(r.get("funds"), dict) else None,
+    }
 
 
 def redeem_yobicode(cl, code, profile=None):
@@ -763,6 +803,23 @@ def build_private_params(method, p, cfg):
             "coinName": coin.upper(),
             "amount": _positive_decimal(p.get("amount"), "Amount"),
             "address": addr,
+        }
+    if method == "CreateYobicode":
+        # Docs (https://yovip.net/en/api/): CreateYobicode (alias CreateCoupon),
+        # params "currency" + "amount", needs the "withdrawals" privilege; returns
+        # coupon, transID, funds. The amount leaves your balance, so the withdrawal
+        # safety switch applies.
+        if not cfg.get("withdrawals_enabled"):
+            raise ApiError(
+                "Creating a code takes the coins out of your balance, so switch on "
+                "withdrawals in Settings first."
+            )
+        coin = str(p.get("currency", "")).strip().upper()
+        if not COIN_RE.match(coin):
+            raise ApiError("Coin must look like BTC")
+        return {
+            "currency": coin,
+            "amount": _positive_decimal(p.get("amount"), "Amount"),
         }
     if method == "RedeemYobicode":
         # Docs (https://yovip.net/en/api/): RedeemYobicode, param "coupon", needs the
@@ -983,6 +1040,11 @@ class Handler(BaseHTTPRequestHandler):
             prof = str(b.get("profile") or "") or None
             res = redeem_yobicode(cl, b.get("coupon"), profile=prof)
             print("Yobicode redeemed: %s (%s %s)" % (res["code"], res["amount"], res["currency"]))
+            return res
+        if path == "/api/yobicode/create":
+            prof = str(b.get("profile") or "") or None
+            res = create_yobicode(cl, b.get("currency"), b.get("amount"), cfg, profile=prof)
+            print("Yobicode created: %s %s %s" % (res["amount"], res["currency"], mask_code(res["code"])))
             return res
         if path == "/api/chart":
             return cl.chart(str(b.get("pair", "")).lower(), b.get("mode", 24))
@@ -1469,6 +1531,14 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
 .vtbl .gA{background:var(--green-bg);color:var(--green)}.vtbl .gB{background:rgba(76,141,255,.14);color:var(--accent)}.vtbl .gC{background:rgba(242,184,75,.14);color:var(--warn)}.vtbl .gD{background:var(--red-bg);color:var(--red)}
 .volx{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.6}
 .volx b{color:var(--text);font-family:var(--mono);font-weight:500}
+/* API key list: one card per key, stacks on narrow screens instead of a wide table */
+.pklist2 .pit{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin-bottom:8px}
+.pklist2 .pit.sel{border-color:var(--accent);background:rgba(76,141,255,.12)}
+.pklist2 .pit .pnm{font-weight:600;font-size:14px;word-break:break-all;line-height:1.35}
+.pklist2 .pit .pnm .tag{margin-left:6px;vertical-align:1px}
+.pklist2 .pit .pmeta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;font:12.5px var(--mono);color:var(--muted)}
+.pklist2 .pit .pacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.pklist2 .pit .pacts .btn{flex:0 0 auto}
 </style>
 </head>
 <body>
@@ -1726,6 +1796,18 @@ a.btn{color:var(--text);text-decoration:none;display:inline-block}
     <div id="whBody"></div>
   </div>
   <div class="card">
+    <h2>Create a YoBit code</h2>
+    <div class="note">Turns part of your balance into a YoBit code that you can send to someone else or redeem on another account. The amount leaves your balance at once, the code is shown <b>only once</b>, and anyone who has it can redeem it - treat it like cash. Needs an API key with the <b>withdrawals</b> permission and withdrawals switched on in Settings.</div>
+    <div class="row" style="margin-top:8px;align-items:flex-end">
+      <div class="field" style="max-width:180px"><label>Coin</label>
+        <input id="cyCoin" list="coinlist" placeholder="e.g. BTC" spellcheck="false" autocomplete="off" autocapitalize="characters"></div>
+      <div class="field" style="max-width:220px"><label>Amount</label>
+        <input class="num" id="cyAmt" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
+      <button class="btn primary" id="cyGo">Create code…</button>
+    </div>
+    <div id="ycNewMsg" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
     <h2>Redeem a YoBit code</h2>
     <div class="note">A YoBit code (starts with <b>YOBIT</b>) adds its amount straight to your balance. It can only be used once and can't be undone, so check the code before you redeem it. Needs an API key with the <b>deposits</b> permission.</div>
     <div class="row" style="margin-top:8px">
@@ -1922,13 +2004,14 @@ $("testConn").onclick = async ()=>{
 };
 function renderProfiles(){
   const st = S.status, list = st.profiles || [];
-  $("profList").innerHTML = list.length ? "<table><thead><tr><th>Name</th><th>Key</th><th>Secret</th><th></th></tr></thead>"+
+  $("profList").innerHTML = list.length ? "<div class='pklist2'>"+
     list.map(p=>{ const on = p.name===st.active;
-      return "<tr"+(on?" class='sel'":"")+"><td class='t'><b>"+esc(p.name)+"</b>"+(on?" <span class='tag' style='color:var(--green)'>in use</span>":"")+"</td>"+
-        "<td>"+esc(p.key_hint)+"</td><td class='t'>"+(p.secret_set?"<span class='up'>set</span>":"<span class='down'>missing</span>")+"</td>"+
-        "<td class='r'>"+(on?"":"<button class='btn sm' data-use='"+esc(p.name)+"'>Use</button> ")+
-        "<button class='btn sm' data-edit='"+esc(p.name)+"'>Edit</button> <button class='btn sm' data-ren='"+esc(p.name)+"'>Rename</button> "+
-        "<button class='btn sm' data-del='"+esc(p.name)+"'>Delete</button></td></tr>"; }).join("")+"</table>"
+      return "<div class='pit"+(on?" sel":"")+"'>"+
+        "<div class='pnm'>"+esc(p.name)+(on?" <span class='tag' style='color:var(--green)'>in use</span>":"")+"</div>"+
+        "<div class='pmeta'><span>Key "+esc(p.key_hint)+"</span><span>Secret "+(p.secret_set?"<span class='up'>set</span>":"<span class='down'>missing</span>")+"</span></div>"+
+        "<div class='pacts'>"+(on?"":"<button class='btn sm' data-use='"+esc(p.name)+"'>Use</button>")+
+        "<button class='btn sm' data-edit='"+esc(p.name)+"'>Edit</button><button class='btn sm' data-ren='"+esc(p.name)+"'>Rename</button>"+
+        "<button class='btn sm' data-del='"+esc(p.name)+"'>Delete</button></div></div>"; }).join("")+"</div>"
     : "<div class='empty'>No keys saved yet. Market data works without one.</div>";
   $("profList").querySelectorAll("[data-use]").forEach(b=>b.onclick=()=>switchProfile(b.dataset.use));
   $("profList").querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{ $("profName").value = b.dataset.edit; $("apiKey").value=""; $("apiSecret").value=""; $("apiSecret").focus(); });
@@ -3425,6 +3508,8 @@ function volInit(){
     `<div class="field volf"><label>${esc(f[1])}</label><input id="volp_${f[0]}" inputmode="decimal" autocomplete="off" value="${esc(f[2])}"></div>`).join("");
   $("volRun").onclick = ()=>volRun(false);
   $("volFresh").onclick = ()=>volRun(true);
+  $("cyGo").onclick = cyCreate;
+  $("cyAmt").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); cyCreate(); } });
   $("ycGo").onclick = ycRedeem;
   $("ycCode").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); ycRedeem(); } });
 }
@@ -3481,6 +3566,38 @@ function volRender(r){
   $("volExcl").innerHTML = ex.length ? "<b>Left out ("+ex.length+"):</b> " + ex.slice(0,40).map(x=>
     esc(String(x.pair).toUpperCase())+" – "+esc((x.reason_text||[]).join("; ")||"not suitable")).join(" · ")
     + (ex.length>40 ? " …" : "") : "";
+}
+
+// ---------- YoBit code create ----------
+async function cyCreate(){
+  const coinEl = $("cyCoin"), amtEl = $("cyAmt"), msg = $("ycNewMsg"), btn = $("cyGo");
+  const coin = String(coinEl.value||"").trim().toUpperCase();
+  const amt = String(amtEl.value||"").trim();
+  if(!/^[A-Z0-9]{1,20}$/.test(coin)){ msg.innerHTML = '<div class="warnbox">Type the coin, e.g. BTC.</div>'; coinEl.focus(); return; }
+  if(!/^\d*\.?\d+$/.test(amt)){ msg.innerHTML = '<div class="warnbox">Enter the amount as a number, e.g. 0.001.</div>'; amtEl.focus(); return; }
+  if(!(Number(amt) > 0)){ msg.innerHTML = '<div class="warnbox">Enter an amount greater than zero.</div>'; amtEl.focus(); return; }
+  if(!(S.status && S.status.key_set)){
+    msg.innerHTML = '<div class="warnbox">Add your YoBit API key in Settings first.</div>';
+    return;
+  }
+  if(!confirm("Create a YoBit code for "+amt+" "+coin+"?\n\nThat amount leaves your balance straight away. The code is shown only once and anyone who has it can redeem it.")) return;
+  btn.disabled = true; btn.textContent = "Creating…"; msg.innerHTML = "";
+  try{
+    const r = await call("/api/yobicode/create", {currency: coin, amount: amt});
+    msg.innerHTML = '<div class="warnbox" style="border-left-color:var(--green)">Created a code for <b>'+esc(fmt(Number(r.amount),8))+' '+esc(r.currency||coin)+'</b>. Copy it now - it is not saved and YoBit will not show it again.</div>'+
+      '<div class="inline" style="margin-top:8px"><input class="num" id="cyNewCode" readonly spellcheck="false" value="'+esc(r.code)+'" style="flex:1;min-width:200px">'+
+      '<button class="btn" id="cyCopy">Copy</button></div>';
+    $("cyCopy").onclick = async ()=>{
+      const v = $("cyNewCode").value;
+      try{ await navigator.clipboard.writeText(v); toast("Code copied", "ok"); }
+      catch(e){ $("cyNewCode").select(); toast("Select the code and copy it"); }
+    };
+    amtEl.value = "";
+    loadBalances();
+  }catch(e){
+    msg.innerHTML = '<div class="warnbox">'+esc(e.message||String(e))+'</div>';
+  }
+  btn.disabled = false; btn.textContent = "Create code…";
 }
 
 // ---------- YoBit code redeem ----------

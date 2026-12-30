@@ -160,5 +160,77 @@ class Redeem(unittest.TestCase):
         self.assertIn("API key", str(cm.exception))
 
 
+class Create(unittest.TestCase):
+    CFG = {"withdrawals_enabled": True}
+
+    def test_params_need_withdrawals_switch(self):
+        for cfg in [{}, {"withdrawals_enabled": False}]:
+            with self.subTest(cfg=cfg):
+                with self.assertRaises(app.ApiError) as cm:
+                    app.build_private_params("CreateYobicode", {"currency": "btc", "amount": "0.001"}, cfg)
+                self.assertIn("switch on withdrawals", str(cm.exception))
+        p = app.build_private_params("CreateYobicode", {"currency": " btc ", "amount": "0.0010", "extra": "x"}, self.CFG)
+        self.assertEqual(p, {"currency": "BTC", "amount": "0.001"})
+
+    def test_params_reject_bad_input(self):
+        for bad, needle in [({"currency": "btc!", "amount": "1"}, "Coin must look like BTC"),
+                            ({"currency": "", "amount": "1"}, "Coin must look like BTC"),
+                            ({"currency": "BTC", "amount": "0"}, "Amount must be greater than zero"),
+                            ({"currency": "BTC", "amount": "-1"}, "Amount must be greater than zero"),
+                            ({"currency": "BTC", "amount": "abc"}, "Amount must be a number")]:
+            with self.subTest(bad=bad):
+                with self.assertRaises(app.ApiError) as cm:
+                    app.build_private_params("CreateYobicode", bad, self.CFG)
+                self.assertIn(needle, str(cm.exception))
+
+    def test_success_mapping(self):
+        cl = FakeClient(reply={"success": 1, "return": {
+            "coupon": " yobit" + CODE[5:].lower() + " ", "transID": "555",
+            "funds": {"btc": "0.009"}}})
+        r = app.create_yobicode(cl, "btc", " 0.0010 ", self.CFG)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["code"], CODE)  # shown once, raw, so the user can copy it
+        self.assertEqual(r["currency"], "BTC")
+        self.assertEqual(r["amount"], "0.001")
+        self.assertEqual(r["trans_id"], "555")
+        self.assertEqual(r["funds"], {"btc": "0.009"})
+        self.assertEqual(cl.calls[0][0], "CreateYobicode")
+        self.assertEqual(cl.calls[0][1], {"currency": "BTC", "amount": "0.001"})
+        self.assertEqual(len(cl.calls), 1)
+
+    def test_definite_error_has_no_warning(self):
+        cl = FakeClient(error="Not enough funds")
+        with self.assertRaises(app.ApiError) as cm:
+            app.create_yobicode(cl, "BTC", "1", self.CFG)
+        self.assertEqual(str(cm.exception), "Not enough funds")
+        self.assertEqual(len(cl.calls), 1)
+
+    def test_return_level_error(self):
+        cl = FakeClient(reply={"success": 1, "return": {"error": "not enough funds"}})
+        with self.assertRaises(app.ApiError) as cm:
+            app.create_yobicode(cl, "BTC", "1", self.CFG)
+        self.assertIn("not enough funds", str(cm.exception))
+
+    def test_ambiguous_errors_warn(self):
+        for msg in ["Cannot reach yobit.net (timed out).", "yobit.net answered HTTP 502.",
+                    "yobit.net sent a web page instead of data"]:
+            with self.subTest(msg=msg):
+                cl = FakeClient(error=msg)
+                with self.assertRaises(app.ApiError) as cm:
+                    app.create_yobicode(cl, "BTC", "0.01", self.CFG)
+                self.assertIn("coins have already left your balance", str(cm.exception))
+                self.assertEqual(len(cl.calls), 1)  # never retried
+
+    def test_reply_without_a_code_warns(self):
+        for reply in [{"success": 1, "return": {"transID": "1"}},
+                      {"success": 1, "return": {"coupon": "NOPE"}},
+                      {"success": 1, "return": "ok"}]:
+            with self.subTest(reply=reply):
+                cl = FakeClient(reply=reply)
+                with self.assertRaises(app.ApiError) as cm:
+                    app.create_yobicode(cl, "BTC", "0.01", self.CFG)
+                self.assertIn("coins have already left your balance", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

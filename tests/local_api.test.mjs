@@ -128,5 +128,69 @@ const tr = await api("/api/yobicode/redeem", { coupon: CODE });
 ok(tr.error.indexOf("Cannot reach") === 0, "transport failure message kept");
 ok(tr.error.indexOf("only be redeemed once") >= 0, "transport failure warns it may have been used");
 
+// --- yobicode create ----------------------------------------------------------
+const setReply = (r, status) => { reply = () => new Response(JSON.stringify(r), { status: status || 200 }); };
+
+// withdrawals switch is off by default -> refused before any network call
+let beforeC = calls.length;
+let cr = await api("/api/yobicode/create", { currency: "BTC", amount: "0.001" });
+eq(cr.ok, false, "create refused while withdrawals are off");
+ok(/switch on withdrawals/.test(cr.error), "create refusal mentions the withdrawals switch");
+eq(calls.length, beforeC, "create made no request while withdrawals are off");
+
+// switch it on (body-level flag, as the Settings page sends it)
+const ws = await api("/api/settings", { withdrawals_enabled: true });
+eq(ws.ok, true, "withdrawals switch saved");
+
+for (const [body, needle] of [
+  [{ currency: "btc!", amount: "1" }, /Coin must look like BTC/],
+  [{ currency: "", amount: "1" }, /Coin must look like BTC/],
+  [{ currency: "BTC", amount: "0" }, /Amount must be greater than zero/],
+  [{ currency: "BTC", amount: "abc" }, /Amount must be a number/],
+]) {
+  const r = await api("/api/yobicode/create", body);
+  eq(r.ok, false, "bad create input refused: " + JSON.stringify(body));
+  ok(needle.test(r.error), "create input error message: " + JSON.stringify(body) + " -> " + r.error);
+}
+
+// success: normalises coin/amount, returns the raw code once so the page can copy it
+setReply({ success: 1, return: { coupon: " yobit" + CODE.slice(5).toLowerCase() + " ", transID: "555", funds: { btc: "0.009" } } });
+beforeC = calls.length;
+const crOk = await api("/api/yobicode/create", { currency: " btc ", amount: "0.0010" });
+eq(crOk.ok, true, "create success");
+const cdata = crOk.data || {};
+eq(cdata.code, CODE, "create returns the raw code for the user to copy");
+eq(cdata.currency, "BTC", "create echoes the coin");
+eq(cdata.amount, "0.001", "create echoes the normalised amount");
+eq(cdata.trans_id, "555", "create passes trans id");
+eq(calls.length - beforeC, 1, "create made exactly one request");
+ok(String(calls[calls.length - 1].opts.body).indexOf("method=CreateYobicode") === 0, "method=CreateYobicode first");
+ok(/currency=BTC/.test(calls[calls.length - 1].opts.body) && /amount=0\.001(&|$)/.test(calls[calls.length - 1].opts.body), "currency + amount sent");
+
+// definite error -> plain message, no "may have left" warning
+setReply({ success: 0, error: "Not enough funds" });
+const crErr = await api("/api/yobicode/create", { currency: "BTC", amount: "1" });
+eq(crErr.ok, false, "create error -> failure");
+eq(crErr.error, "Not enough funds", "create definite error passed through");
+ok(crErr.error.indexOf("coins have already left") < 0, "definite error does not warn");
+
+// ambiguous transport failure -> warn, and never retried
+beforeC = calls.length;
+reply = () => { throw new Error("socket hang up"); };
+const crNet = await api("/api/yobicode/create", { currency: "BTC", amount: "0.01" });
+eq(crNet.ok, false, "create transport failure -> failure");
+ok(crNet.error.indexOf("coins have already left your balance") >= 0, "create transport failure warns the coins may have left");
+eq(calls.length - beforeC, 1, "create transport failure made exactly ONE request (no retry)");
+
+// reply with no usable code -> warn, because the coins are already gone
+for (const r of [{ success: 1, return: { transID: "1" } }, { success: 1, return: { coupon: "NOPE" } }, { success: 1, return: "ok" }]) {
+  setReply(r);
+  const bad = await api("/api/yobicode/create", { currency: "BTC", amount: "0.01" });
+  eq(bad.ok, false, "create reply without a code -> failure: " + JSON.stringify(r));
+  ok(bad.error.indexOf("coins have already left your balance") >= 0, "create reply without a code warns");
+}
+setReply({});
+await api("/api/settings", { withdrawals_enabled: false });
+
 console.log(fails ? `FAILED ${fails} of ${checks} checks` : `OK ${checks} checks`);
 process.exit(fails ? 1 : 0);

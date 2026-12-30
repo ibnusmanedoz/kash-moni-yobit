@@ -260,6 +260,15 @@ function buildPrivateParams(method, p){
     if(!addr || addr.length > 200 || /\s/.test(addr)) throw new ApiError("Address looks invalid");
     return {coinName: coin.toUpperCase(), amount: positiveDecimal(p.amount, "Amount"), address: addr};
   }
+  if(method === "CreateYobicode"){
+    // Docs (https://yovip.net/en/api/): CreateYobicode (alias CreateCoupon),
+    // params currency + amount, needs the "withdrawals" privilege. The amount
+    // leaves the balance, so the withdrawal safety switch applies.
+    if(!cfg.withdrawals_enabled) throw new ApiError("Creating a code takes the coins out of your balance, so switch on withdrawals in Settings first.");
+    const coin = String(p.currency || "").trim();
+    if(!COIN_RE.test(coin)) throw new ApiError("Coin must look like BTC");
+    return {currency: coin.toUpperCase(), amount: positiveDecimal(p.amount, "Amount")};
+  }
   if(method === "DefiSwapInfo" || method === "DefiSwap"){
     const pool = cleanPair(p.pool), pay = String(p.PayCurrency || "").trim().toLowerCase();
     if(pool.split("_").indexOf(pay) < 0) throw new ApiError("Pay currency must be one of the pool's two coins");
@@ -430,6 +439,28 @@ async function redeemYobicode(b){
     trans_id: String(r.transID || ""), funds: isObj(r.funds) ? r.funds : null, code: maskCode(code)};
 }
 
+const CREATE_MAYBE = " If YoBit did create the code, the coins have already left your balance - check YoBit before trying again (a code is shown only once).";
+function createFail(msg){
+  msg = String(msg || "");
+  if(/^(Cannot reach|Connection to|answered HTTP|Unexpected reply)/.test(msg) || msg.indexOf("sent a web page") >= 0) msg += CREATE_MAYBE;
+  return new ApiError(msg);
+}
+
+async function createYobicode(b){
+  const params = buildPrivateParams("CreateYobicode", {currency: b.currency, amount: b.amount});
+  let res;
+  try{ res = await privateCall("CreateYobicode", params, 0, b.profile ? String(b.profile) : undefined); }
+  catch(e){ throw createFail(e && e.message || e); }
+  const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const r = (isObj(res) && "return" in res) ? res["return"] : res;
+  if(isObj(r) && r.error) throw new ApiError(String(r.error));
+  if(!isObj(r)) throw createFail("Unexpected reply from YoBit.");
+  const code = String(r.coupon || "").replace(/\s+/g, "").toUpperCase();
+  if(!YOBICODE_RE.test(code)) throw new ApiError("YoBit did not return a code." + CREATE_MAYBE);
+  return {ok: true, code: code, currency: params.currency, amount: params.amount,
+    trans_id: String(r.transID || ""), funds: isObj(r.funds) ? r.funds : null};
+}
+
 function addRecentPair(pair){
   const rp = (cfg.recent_pairs || []).filter(p => p !== pair);
   rp.unshift(pair); cfg.recent_pairs = rp.slice(0, 20); saveCfg();
@@ -455,6 +486,7 @@ async function route(path, b){
     }
     case "/api/vol/optimize": return volOptimize(b);
     case "/api/yobicode/redeem": return redeemYobicode(b);
+    case "/api/yobicode/create": return createYobicode(b);
     case "/api/recent": return addRecentPair(cleanPair(b.pair));
     case "/api/coinnote": {
       const coin = String(b.coin || "").trim().toUpperCase();

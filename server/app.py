@@ -681,6 +681,11 @@ _REDEEM_MAYBE = (
     "trying it again, because a code can only be redeemed once."
 )
 
+_CREATE_MAYBE = (
+    " If YoBit did create the code, the coins have already left your balance - "
+    "check YoBit before trying again (a code is shown only once)."
+)
+
 
 def _redeem_err(msg, code):
     """Error text for a redeem attempt: code scrubbed + a warning if the reply was unclear."""
@@ -689,6 +694,41 @@ def _redeem_err(msg, code):
                 "answered HTTP" in msg or "sent a web page" in msg:
             msg += _REDEEM_MAYBE
     return msg
+
+
+def create_yobicode(cl, currency, amount, cfg, profile=None):
+    """Create one YoBit code (CreateYobicode, alias CreateCoupon). The code is
+    only returned once - if the reply is lost the coins are already spent, so
+    an unclear reply warns to check YoBit before trying again."""
+    coin = str(currency or "").strip().upper()
+    if not COIN_RE.match(coin):
+        raise ApiError("Coin must look like BTC")
+    amt = _positive_decimal(amount, "Amount")
+    params = build_private_params("CreateYobicode", {"currency": coin, "amount": amt}, cfg)
+    try:
+        data = cl.private("CreateYobicode", params, profile=profile)
+    except ApiError as e:
+        msg = str(e)
+        if msg.startswith(("Cannot reach", "Connection to", "Unexpected reply")) or \
+                    "answered HTTP" in msg or "sent a web page" in msg:
+            msg += _CREATE_MAYBE
+        raise ApiError(msg)
+    r = data.get("return", data) if isinstance(data, dict) else data
+    if isinstance(r, dict) and r.get("error"):
+        raise ApiError(str(r.get("error")))
+    if not isinstance(r, dict):
+        raise ApiError("Unexpected reply from YoBit." + _CREATE_MAYBE)
+    code = "".join(str(r.get("coupon") or "").split()).upper()
+    if not YOBICODE_RE.match(code):
+        raise ApiError("YoBit did not return a code." + _CREATE_MAYBE)
+    return {
+        "ok": True,
+        "code": code,
+        "currency": coin,
+        "amount": amt,
+        "trans_id": str(r.get("transID", "")),
+        "funds": r.get("funds") if isinstance(r.get("funds"), dict) else None,
+    }
 
 
 def redeem_yobicode(cl, code, profile=None):
@@ -763,6 +803,23 @@ def build_private_params(method, p, cfg):
             "coinName": coin.upper(),
             "amount": _positive_decimal(p.get("amount"), "Amount"),
             "address": addr,
+        }
+    if method == "CreateYobicode":
+        # Docs (https://yovip.net/en/api/): CreateYobicode (alias CreateCoupon),
+        # params "currency" + "amount", needs the "withdrawals" privilege; returns
+        # coupon, transID, funds. The amount leaves your balance, so the withdrawal
+        # safety switch applies.
+        if not cfg.get("withdrawals_enabled"):
+            raise ApiError(
+                "Creating a code takes the coins out of your balance, so switch on "
+                "withdrawals in Settings first."
+            )
+        coin = str(p.get("currency", "")).strip().upper()
+        if not COIN_RE.match(coin):
+            raise ApiError("Coin must look like BTC")
+        return {
+            "currency": coin,
+            "amount": _positive_decimal(p.get("amount"), "Amount"),
         }
     if method == "RedeemYobicode":
         # Docs (https://yovip.net/en/api/): RedeemYobicode, param "coupon", needs the
@@ -973,6 +1030,11 @@ class Handler(BaseHTTPRequestHandler):
             prof = str(b.get("profile") or "") or None
             res = redeem_yobicode(cl, b.get("coupon"), profile=prof)
             print("Yobicode redeemed: %s (%s %s)" % (res["code"], res["amount"], res["currency"]))
+            return res
+        if path == "/api/yobicode/create":
+            prof = str(b.get("profile") or "") or None
+            res = create_yobicode(cl, b.get("currency"), b.get("amount"), cfg, profile=prof)
+            print("Yobicode created: %s %s %s" % (res["amount"], res["currency"], mask_code(res["code"])))
             return res
         if path == "/api/chart":
             return cl.chart(str(b.get("pair", "")).lower(), b.get("mode", 24))
